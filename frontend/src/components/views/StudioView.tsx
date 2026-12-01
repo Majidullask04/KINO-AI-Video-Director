@@ -91,7 +91,6 @@ import {
   deleteAsset,
   getFile,
   saveFile,
-  createSampleMediaAssets,
   resolveMediaUrl,
 } from "@/lib/storage-adapter";
 import { ingestLocalMediaFile, createStarterComposition } from "@/lib/media-engine";
@@ -109,6 +108,18 @@ import {
   GEMINI_MODEL_CASCADE,
   ByokSettings,
 } from "@/lib/ai-director";
+import {
+  fetchSkillDoctor,
+  runSkillPipelineStream,
+  cancelSkillJob,
+  generateVisualLook,
+  applyVerifiedAssetToTimeline,
+  QuickSkillPreset,
+  SkillDoctorReport,
+  SkillLogEvent,
+} from "@/lib/ffmpeg-skills";
+import { AgenticSkillsPanel } from "@/components/AgenticSkillsPanel";
+import { TranscriptEditorPanel } from "@/components/TranscriptEditorPanel";
 import { useStudioStore } from "@/store/useStudioStore";
 
 interface StudioViewProps {
@@ -188,7 +199,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const [isLeftCollapsed, setIsLeftCollapsed] = useState<boolean>(false);
   const [isRightCollapsed, setIsRightCollapsed] = useState<boolean>(false);
   const [centerTab, setCenterTab] = useState<"main" | "storyboard">("main");
-  const [builderTab, setBuilderTab] = useState<"media" | "text" | "effects" | "canvas">("media");
+  const [builderTab, setBuilderTab] = useState<"media" | "text" | "effects" | "canvas" | "transcript">("media");
   const [isTimelineExpanded, setIsTimelineExpanded] = useState<boolean>(true);
 
   // Project Title Inline Editing
@@ -281,9 +292,22 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // Selected Clip Helper
   const selectedClip = timelineState?.clips.find((c) => c.id === selectedClipId) || null;
 
+  // FFmpeg-Skill Engine State
+  const [doctorReport, setDoctorReport] = useState<SkillDoctorReport | null>(null);
+  const [skillLogs, setSkillLogs] = useState<SkillLogEvent[]>([]);
+  const [isRunningSkill, setIsRunningSkill] = useState<boolean>(false);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [lookSheetUrl, setLookSheetUrl] = useState<string | null>(null);
+  const [isGeneratingLook, setIsGeneratingLook] = useState<boolean>(false);
+
   // ── 1. Initial Load & Sync ──
   useEffect(() => {
-    checkBackendAvailability().then(setIsBackendOnline);
+    checkBackendAvailability().then((online) => {
+      setIsBackendOnline(online);
+      if (online) {
+        fetchSkillDoctor().then(setDoctorReport);
+      }
+    });
     const savedByok = getByokSettings();
     setByokState(savedByok);
   }, []);
@@ -716,8 +740,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
     try {
       const prevTimeline = timelineState;
-      const result = await executeAiDirective(activeProject.id, prompt, timelineState);
+      const result = await executeAiDirective(activeProject.id, prompt, timelineState, (evt) => {
+        if (evt.job_id) setActiveJobId(evt.job_id);
+        setSkillLogs((prev) => [...prev, evt]);
+      });
       await handleUpdateTimeline(result.updatedTimeline);
+      if (result.verifiedAsset) {
+        await loadAssetsList();
+      }
 
       const agentReply: AgentLogMessage = {
         id: `reply-${Date.now()}`,
@@ -744,6 +774,100 @@ export const StudioView: React.FC<StudioViewProps> = ({
       setAgentMessages((prev) => [...prev, errorMsg]);
     } finally {
       setIsAgentBusy(false);
+    }
+  };
+
+  // ── 7b. Direct Quick-Action FFmpeg-Skill Pipeline Runner ──
+  const handleRunQuickSkill = async (preset: QuickSkillPreset) => {
+    if (!activeProject || !timelineState || isRunningSkill) return;
+    const targetClip =
+      (selectedClip && (selectedClip.type === "video" || selectedClip.type === "audio") && selectedClip.sourceAsset
+        ? selectedClip
+        : timelineState.clips.find((c) => (c.type === "video" || c.type === "audio") && c.sourceAsset)) || null;
+
+    if (!targetClip?.sourceAsset) return;
+
+    setIsRunningSkill(true);
+    setActiveJobId(null);
+    setSkillLogs([]);
+    const prevTimeline = timelineState;
+
+    try {
+      const finalEvt = await runSkillPipelineStream(
+        activeProject.id,
+        preset.steps,
+        targetClip.sourceAsset,
+        preset.verifyPlatform,
+        (evt) => {
+          if (evt.job_id) setActiveJobId(evt.job_id);
+          setSkillLogs((prev) => [...prev, evt]);
+        }
+      );
+
+      if (finalEvt?.event === "pipeline_complete" && finalEvt.output_asset) {
+        const nextTimeline = applyVerifiedAssetToTimeline(
+          timelineState,
+          finalEvt.output_asset,
+          targetClip.id,
+          preset.label
+        );
+        await handleUpdateTimeline(nextTimeline);
+        await loadAssetsList();
+
+        setAgentMessages((prev) => [
+          ...prev,
+          {
+            id: `skill-${Date.now()}`,
+            sender: "agent",
+            durationText: "FFmpeg-Skill Verified",
+            text: `${preset.label}: ${finalEvt.message}`,
+            actionsTaken: [
+              {
+                type: preset.id,
+                description: `Verified output: ${finalEvt.output_file}`,
+              },
+            ],
+            previousTimeline: prevTimeline,
+          },
+        ]);
+      }
+    } catch (e: any) {
+      setSkillLogs((prev) => [
+        ...prev,
+        { event: "pipeline_error", error: e?.message || "Skill pipeline failed" },
+      ]);
+    } finally {
+      setIsRunningSkill(false);
+      setActiveJobId(null);
+    }
+  };
+
+  const handleCancelSkill = async () => {
+    if (!activeJobId) return;
+    await cancelSkillJob(activeJobId);
+  };
+
+  const handleGenerateLook = async () => {
+    if (!activeProject || !timelineState || isGeneratingLook) return;
+    const targetClip =
+      (selectedClip && selectedClip.type === "video" && selectedClip.sourceAsset
+        ? selectedClip
+        : timelineState.clips.find((c) => c.type === "video" && c.sourceAsset)) || null;
+    if (!targetClip?.sourceAsset) return;
+
+    setIsGeneratingLook(true);
+    try {
+      const safe = timelineState.aspectRatio === "9:16" ? "reels" : undefined;
+      const res = await generateVisualLook(activeProject.id, targetClip.sourceAsset, "3x2", safe);
+      const url = res.sheet_url.startsWith("http") ? res.sheet_url : `${API_BASE}${res.sheet_url}`;
+      setLookSheetUrl(`${url}?t=${Date.now()}`);
+    } catch (e: any) {
+      setSkillLogs((prev) => [
+        ...prev,
+        { event: "step_error", phase: "verify", tool: "look", error: e?.message || "Contact sheet failed" },
+      ]);
+    } finally {
+      setIsGeneratingLook(false);
     }
   };
 
@@ -868,71 +992,6 @@ export const StudioView: React.FC<StudioViewProps> = ({
     }
   };
 
-  // ── 1-Click Sample Footage Loader (Module 1) ──
-  const handleLoadSampleFootage = async () => {
-    if (!activeProject || !timelineState) return;
-    setIsAgentBusy(true);
-    try {
-      const sampleAssets = await createSampleMediaAssets(activeProject.id);
-      setAssetsList(sampleAssets);
-
-      // Populate clips onto timeline
-      const sampleClips: TimelineClip[] = [
-        {
-          id: `sample-clip-1-${Date.now()}`,
-          name: sampleAssets[0]?.filename || "sample-neon-drift.mp4",
-          type: "image" as const,
-          start: 0.0,
-          duration: 6.0,
-          trackIndex: 1,
-          sourceAsset: sampleAssets[0]?.filename || "sample-neon-drift.mp4",
-          sourceUrl: sampleAssets[0]?.thumbnailUrl,
-          filmstrip: sampleAssets[0]?.filmstrip,
-          transform: { x: 0, y: 0, width: 100, height: 100, scale: 1, rotation: 0, opacity: 1 },
-        },
-        ...(sampleAssets[1]
-          ? [
-              {
-                id: `sample-clip-2-${Date.now()}`,
-                name: sampleAssets[1].filename,
-                type: "image" as const,
-                start: 6.0,
-                duration: 6.0,
-                trackIndex: 1,
-                sourceAsset: sampleAssets[1].filename,
-                sourceUrl: sampleAssets[1].thumbnailUrl,
-                filmstrip: sampleAssets[1].filmstrip,
-                transform: { x: 0, y: 0, width: 100, height: 100, scale: 1, rotation: 0, opacity: 1 },
-              },
-            ]
-          : []),
-        ...(sampleAssets[2]
-          ? [
-              {
-                id: `sample-audio-${Date.now()}`,
-                name: sampleAssets[2].filename,
-                type: "audio" as const,
-                start: 0.0,
-                duration: 12.0,
-                trackIndex: 3,
-                sourceAsset: sampleAssets[2].filename,
-                waveform: sampleAssets[2].waveform,
-                transform: { x: 0, y: 0, width: 100, height: 100, scale: 1, rotation: 0, opacity: 1 },
-                audio: { volume: 80, muted: false, fadeIn: 0.5, fadeOut: 0.5, speed: 1.0 },
-              },
-            ]
-          : []),
-      ];
-
-      const textClips = timelineState.clips.filter((c) => c.trackIndex === 0);
-      const updatedClips = [...textClips, ...sampleClips];
-      await handleUpdateTimeline({ ...timelineState, clips: updatedClips });
-    } catch (e: any) {
-      console.warn("Failed to load sample footage:", e);
-    } finally {
-      setIsAgentBusy(false);
-    }
-  };
 
   // ── 9. Quick Add Presets Helpers (Phase 3) ──
   const handleAddTextPreset = (type: "heading" | "amber" | "subtitle" | "lower_third" | "cta") => {
@@ -1286,6 +1345,24 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
               {/* Chat Log & Quick Directives */}
               <div className="flex-1 p-3 overflow-y-auto space-y-2.5">
+                {/* Deterministic FFmpeg-Skill Engine & Probe -> Edit -> Verify Log */}
+                <AgenticSkillsPanel
+                  isBackendOnline={isBackendOnline}
+                  doctorReport={doctorReport}
+                  isRunningSkill={isRunningSkill}
+                  activeJobId={activeJobId}
+                  skillLogs={skillLogs}
+                  hasSourceAsset={Boolean(
+                    timelineState?.clips.some((c) => (c.type === "video" || c.type === "audio") && c.sourceAsset)
+                  )}
+                  lookSheetUrl={lookSheetUrl}
+                  isGeneratingLook={isGeneratingLook}
+                  onRunQuickSkill={handleRunQuickSkill}
+                  onGenerateLook={handleGenerateLook}
+                  onCancelSkill={handleCancelSkill}
+                  onClearLogs={() => setSkillLogs([])}
+                />
+
                 {/* 100% Free Quick Directives Palette */}
                 <div className="bg-[#222220]/60 border border-white/5 rounded-xl p-2.5 space-y-1.5">
                   <div className="text-[10px] font-mono text-[#686863] uppercase tracking-wider flex items-center justify-between">
@@ -2487,12 +2564,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
                       <span className="text-[10px] font-mono text-[#34D399]">100% Free Mode</span>
                     </div>
 
-                    <div className="grid grid-cols-4 gap-1 bg-[#222220] p-1 rounded-xl border border-white/5">
+                    <div className="grid grid-cols-5 gap-1 bg-[#222220] p-1 rounded-xl border border-white/5">
                       {[
                         { id: "media", label: "Media", icon: Video },
                         { id: "text", label: "Text", icon: Type },
                         { id: "effects", label: "Styles", icon: Sparkles },
                         { id: "canvas", label: "Canvas", icon: Layers },
+                        { id: "transcript", label: "Script", icon: FileText },
                       ].map((t) => (
                         <button
                           key={t.id}
@@ -2513,32 +2591,23 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     {/* 1. Media Tab */}
                     {builderTab === "media" && (
                       <div className="space-y-3">
-                        <div className="grid grid-cols-2 gap-2">
+                        <div>
                           <button
                             onClick={() => fileUploadInputRef.current?.click()}
                             disabled={isUploadingLocalMedia}
-                            className="py-2.5 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-white flex items-center justify-center gap-1.5 transition-colors"
+                            className="w-full py-3 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/10 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-all shadow-sm"
                           >
                             {isUploadingLocalMedia ? (
                               <>
-                                <RefreshCw size={13} className="animate-spin text-[#34D399]" />
-                                <span>Importing...</span>
+                                <RefreshCw size={14} className="animate-spin text-[#34D399]" />
+                                <span>Importing Media...</span>
                               </>
                             ) : (
                               <>
-                                <Plus size={13} className="text-[#34D399]" />
-                                <span>+ Upload Media</span>
+                                <Plus size={14} className="text-[#34D399]" />
+                                <span>+ Upload Local Media</span>
                               </>
                             )}
-                          </button>
-
-                          <button
-                            onClick={handleLoadSampleFootage}
-                            className="py-2.5 px-3 rounded-xl bg-[#34D399]/10 hover:bg-[#34D399]/20 border border-[#34D399]/30 text-xs font-semibold text-[#34D399] flex items-center justify-center gap-1.5 transition-colors"
-                            title="Generate and load procedural sample videos and audio track"
-                          >
-                            <Film size={13} />
-                            <span>Sample Clips</span>
                           </button>
                         </div>
 
@@ -2765,6 +2834,38 @@ export const StudioView: React.FC<StudioViewProps> = ({
                           </div>
                         </div>
                       </div>
+                    )}
+
+                    {/* 5. Transcript-First Editor Tab */}
+                    {builderTab === "transcript" && activeProject && (
+                      <TranscriptEditorPanel
+                        projectId={activeProject.id}
+                        sourceAsset={
+                          timelineState?.clips.find((c) => (c.type === "video" || c.type === "audio") && c.sourceAsset)
+                            ?.sourceAsset || null
+                        }
+                        currentTime={currentTime}
+                        isBackendOnline={isBackendOnline}
+                        onSeekTo={(t) => handleSeek(t)}
+                        onSkillEvent={(evt) => {
+                          if (evt.job_id) setActiveJobId(evt.job_id);
+                          setSkillLogs((prev) => [...prev, evt]);
+                        }}
+                        onApplyComplete={async (outputAsset) => {
+                          if (!timelineState) return;
+                          const targetClip =
+                            timelineState.clips.find((c) => (c.type === "video" || c.type === "audio") && c.sourceAsset) ||
+                            null;
+                          const nextTimeline = applyVerifiedAssetToTimeline(
+                            timelineState,
+                            outputAsset,
+                            targetClip?.id,
+                            "Transcript Cut"
+                          );
+                          await handleUpdateTimeline(nextTimeline);
+                          await loadAssetsList();
+                        }}
+                      />
                     )}
                   </div>
                 </div>

@@ -934,12 +934,6 @@ async function seedStarterProject(): Promise<Project> {
 
   await saveProjectToIndexedDb(starter);
 
-  // Generate starter sample assets so stage is never cold or blank
-  let sampleAssets: LocalAssetRecord[] = [];
-  try {
-    sampleAssets = await createSampleMediaAssets(starter.id);
-  } catch {}
-
   const initialTimeline: TimelineProjectState = {
     projectId: starter.id,
     duration: 12.0,
@@ -950,32 +944,6 @@ async function seedStarterProject(): Promise<Project> {
     background: { type: "gradient", value: "linear-gradient(135deg, #18181b 0%, #09090b 100%)" },
     tracks: DEFAULT_TRACKS,
     clips: [
-      // Track 1: Sample Video Clip 1 (0.0s to 6.0s)
-      {
-        id: "clip-t1-sample-1",
-        name: "KINO Cyber Drift",
-        type: "image",
-        start: 0.0,
-        duration: 6.0,
-        trackIndex: 1,
-        sourceAsset: sampleAssets[0]?.filename || "sample-neon-drift.mp4",
-        sourceUrl: sampleAssets[0]?.thumbnailUrl,
-        filmstrip: sampleAssets[0]?.filmstrip,
-        transform: { x: 0, y: 0, width: 100, height: 100, scale: 1, rotation: 0, opacity: 1 },
-      },
-      // Track 1: Sample Video Clip 2 (6.0s to 12.0s)
-      {
-        id: "clip-t1-sample-2",
-        name: "Golden Hour Beat",
-        type: "image",
-        start: 6.0,
-        duration: 6.0,
-        trackIndex: 1,
-        sourceAsset: sampleAssets[1]?.filename || "sample-golden-hour.mp4",
-        sourceUrl: sampleAssets[1]?.thumbnailUrl,
-        filmstrip: sampleAssets[1]?.filmstrip,
-        transform: { x: 0, y: 0, width: 100, height: 100, scale: 1, rotation: 0, opacity: 1 },
-      },
       // Track 0: Intro Title Text (0.0s to 3.5s)
       {
         id: "clip-intro-1",
@@ -1014,19 +982,6 @@ async function seedStarterProject(): Promise<Project> {
         transform: { x: 0, y: 0, width: 85, height: 20, scale: 1, rotation: 0, opacity: 1 },
         style: { fontSize: 44, color: "#FFFFFF", fontWeight: 700, fontFamily: "Inter, sans-serif", shadow: "0 4px 20px rgba(0,0,0,0.8)" },
         animation: { in: "fade", out: "fade", duration: 0.4 },
-      },
-      // Track 3: Audio Groove with Waveform
-      {
-        id: "clip-t3-audio-1",
-        name: "Lo-Fi Kinetic Beat",
-        type: "audio",
-        start: 0.0,
-        duration: 12.0,
-        trackIndex: 3,
-        sourceAsset: sampleAssets[2]?.filename || "sample-lofi-beat.mp3",
-        waveform: sampleAssets[2]?.waveform,
-        transform: { x: 0, y: 0, width: 100, height: 100, scale: 1, rotation: 0, opacity: 1 },
-        audio: { volume: 80, muted: false, fadeIn: 0.5, fadeOut: 0.5, speed: 1.0 },
       },
     ],
   };

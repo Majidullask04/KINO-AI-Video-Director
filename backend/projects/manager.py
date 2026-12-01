@@ -18,6 +18,7 @@ import json
 import time
 import subprocess
 import logging
+from functools import lru_cache
 from typing import Dict, Any, List, Optional
 
 logger = logging.getLogger("kino.workspace")
@@ -26,6 +27,7 @@ PROJECTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..
 BIN_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "bin"))
 BIN_FFPROBE = os.path.join(BIN_DIR, "ffprobe")
 BIN_FFMPEG = os.path.join(BIN_DIR, "ffmpeg")
+
 
 def ensure_projects_root() -> str:
     """Ensures the root projects/ directory exists."""
@@ -41,12 +43,31 @@ def probe_media_file(filepath: str) -> Dict[str, Any]:
     """
     Extracts exact media telemetry using bin/ffprobe:
     duration, resolution, fps, audio channels, bit rate, and codecs.
+
+    Results are memoized per path+mtime+size so repeated manifest
+    regeneration does not re-spawn ffprobe for unchanged files.
+
+    Degraded results for unreadable/corrupt media are memoized too: they are
+    deterministic for that exact file, and any rewrite changes mtime/size.
     """
     if not os.path.exists(filepath):
         return {}
 
+    try:
+        file_stat = os.stat(filepath)
+    except OSError:
+        return {}
+
+    return dict(_probe_cached(os.path.abspath(filepath), file_stat.st_mtime, file_stat.st_size))
+
+@lru_cache(maxsize=512)
+def _probe_cached(abspath: str, mtime: float, size: int) -> Dict[str, Any]:
+    """Memoized ffprobe pass keyed by path+mtime+size; edits produce a new key."""
+    return _probe_media_file_uncached(abspath, size)
+
+def _probe_media_file_uncached(filepath: str, filesize: int) -> Dict[str, Any]:
+    """Runs the actual ffprobe process for a file (see probe_media_file for caching)."""
     filename = os.path.basename(filepath)
-    filesize = os.path.getsize(filepath)
 
     if not os.path.exists(BIN_FFPROBE):
         return {
@@ -126,23 +147,62 @@ def probe_media_file(filepath: str) -> Dict[str, Any]:
         logger.error(f"Error probing {filepath} with ffprobe: {e}")
         return {"filename": filename, "filesize_bytes": filesize}
 
-def generate_project_manifest(project_id: str) -> List[Dict[str, Any]]:
+def _read_current_manifest(
+    manifest_path: str,
+    assets_dir: str,
+    media_files: List[str]
+) -> Optional[List[Dict[str, Any]]]:
+    """
+    Returns the cached manifest assets when they still describe the assets on disk.
+    Returns None when the manifest is stale (missing, older than an asset, or the
+    asset filename set changed because files were added or deleted).
+    """
+    try:
+        manifest_mtime = os.path.getmtime(manifest_path)
+        if any(
+            os.path.getmtime(os.path.join(assets_dir, f)) > manifest_mtime
+            for f in media_files
+        ):
+            return None
+
+        with open(manifest_path, "r", encoding="utf-8") as mf:
+            cached_assets = json.load(mf).get("assets", [])
+    except Exception as e:
+        logger.debug(f"Manifest unusable for {manifest_path}: {e}")
+        return None
+
+    if {a.get("filename") for a in cached_assets} != set(media_files):
+        return None
+    return cached_assets
+
+def generate_project_manifest(project_id: str, force: bool = False) -> List[Dict[str, Any]]:
     """
     Inspects all media files in projects/<id>/assets/,
     generates assets/manifest.json, and updates STORYBOARD.md.
+
+    Skips the ffprobe pass entirely when every asset is older than the
+    existing manifest (pass force=True to re-probe regardless).
     """
     proj_dir = get_project_dir(project_id)
     assets_dir = os.path.join(proj_dir, "assets")
     if not os.path.isdir(assets_dir):
         return []
 
+    manifest_path = os.path.join(assets_dir, "manifest.json")
+    media_files = [
+        f for f in sorted(os.listdir(assets_dir))
+        if not f.startswith(".") and f != "manifest.json"
+        and os.path.isfile(os.path.join(assets_dir, f))
+    ]
+
+    if not force and os.path.exists(manifest_path):
+        current = _read_current_manifest(manifest_path, assets_dir, media_files)
+        if current is not None:
+            return current
+
     manifest = []
-    for f in sorted(os.listdir(assets_dir)):
-        if f.startswith(".") or f == "manifest.json":
-            continue
+    for f in media_files:
         full_path = os.path.join(assets_dir, f)
-        if not os.path.isfile(full_path):
-            continue
 
         telemetry = probe_media_file(full_path)
         f_lower = f.lower()
@@ -170,7 +230,6 @@ def generate_project_manifest(project_id: str) -> List[Dict[str, Any]]:
         manifest.append(telemetry)
 
     # Save manifest.json
-    manifest_path = os.path.join(assets_dir, "manifest.json")
     try:
         with open(manifest_path, "w", encoding="utf-8") as f:
             json.dump({
@@ -392,7 +451,7 @@ def create_project(
     aspect_ratio: str = "16:9",
     category: str = "Standard Video",
     mood: str = "dynamic",
-    seed_demo_assets: bool = True
+    seed_demo_assets: bool = False
 ) -> Dict[str, Any]:
     """Scaffolds a complete HyperFrames workspace with git repo, skills, and manifest."""
     proj_dir = get_project_dir(project_id)
@@ -568,7 +627,7 @@ def write_file(project_id: str, filename: str, content: str) -> bool:
         logger.error(f"Error writing to {target}: {e}")
         return False
 
-def save_asset(project_id: str, filename: str, content_bytes: bytes) -> str:
+def save_asset(project_id: str, filename: str, content_bytes: bytes, update_manifest: bool = True) -> str:
     """Saves a binary media asset, then updates manifest.json automatically."""
     proj_dir = get_project_dir(project_id)
     assets_dir = os.path.join(proj_dir, "assets")
@@ -578,8 +637,20 @@ def save_asset(project_id: str, filename: str, content_bytes: bytes) -> str:
     with open(target, "wb") as f:
         f.write(content_bytes)
 
-    # Auto-generate manifest whenever new asset is saved
-    generate_project_manifest(project_id)
+    if update_manifest:
+        generate_project_manifest(project_id)
+    return target
+
+def save_asset_path(project_id: str, filename: str, source_path: str, update_manifest: bool = True) -> str:
+    """Moves an already-written temp file into assets/ (no full in-memory copy)."""
+    proj_dir = get_project_dir(project_id)
+    assets_dir = os.path.join(proj_dir, "assets")
+    os.makedirs(assets_dir, exist_ok=True)
+    target = os.path.join(assets_dir, os.path.basename(filename))
+    os.replace(source_path, target)
+
+    if update_manifest:
+        generate_project_manifest(project_id)
     return target
 
 # ----------------------------------------------------------------------

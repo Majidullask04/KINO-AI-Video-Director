@@ -1,0 +1,405 @@
+"use client";
+
+import { API_BASE } from "@/utils/media";
+import { TimelineProjectState, TimelineClip, LocalAssetRecord } from "@/types";
+import { checkBackendAvailability } from "./storage-adapter";
+
+export interface SkillToolSchema {
+  name: string;
+  role: string;
+  description: string;
+  positional: string[];
+  parameters: Record<string, { type: string; description: string; enum?: string[] }>;
+}
+
+export interface SkillToolsContext {
+  skill_name: string;
+  skill_rules: string;
+  tools: SkillToolSchema[];
+}
+
+export interface SkillDoctorReport {
+  ok: boolean;
+  python?: string;
+  ffmpeg?: string;
+  ffprobe?: string;
+  tools?: Record<string, { usable: string }>;
+  gpu_encoders?: { present?: string[] };
+  speech_engines?: Record<string, { usable?: boolean }>;
+  missing?: string[];
+  error?: string;
+}
+
+export interface SkillPipelineStep {
+  tool: string;
+  args: Record<string, any>;
+}
+
+export interface SkillLogEvent {
+  event:
+    | "pipeline_started"
+    | "step_start"
+    | "step_complete"
+    | "step_error"
+    | "pipeline_error"
+    | "pipeline_cancelled"
+    | "pipeline_complete";
+  job_id?: string;
+  phase?: "probe" | "edit" | "check" | "verify";
+  step_index?: number;
+  tool?: string;
+  args?: Record<string, any>;
+  success?: boolean;
+  output_file?: string;
+  output_asset?: any;
+  data?: any;
+  message?: string;
+  error?: string;
+}
+
+export interface QuickSkillPreset {
+  id: string;
+  label: string;
+  description: string;
+  steps: SkillPipelineStep[];
+  verifyPlatform?: string;
+}
+
+export const QUICK_FFMPEG_SKILLS: QuickSkillPreset[] = [
+  {
+    id: "remove_silences",
+    label: "Remove Silences",
+    description: "Jump-cut dead air using speech-aware silence detection",
+    steps: [{ tool: "silence", args: { speech_aware: true } }],
+  },
+  {
+    id: "reframe_9_16",
+    label: "Auto-Reframe 9:16",
+    description: "Crop & scale active clip to 1080x1920 vertical Reels/Shorts",
+    steps: [{ tool: "fit", args: { aspect: "9:16", width: 1080, fit: "crop" } }],
+    verifyPlatform: "reels",
+  },
+  {
+    id: "normalize_audio",
+    label: "Normalize Audio",
+    description: "Two-pass EBU R128 loudness normalization (-14 LUFS)",
+    steps: [{ tool: "loudness", args: { lufs: -14 } }],
+  },
+  {
+    id: "burn_captions",
+    label: "Burn Captions",
+    description: "Transcribe speech locally with Whisper and burn pop captions",
+    steps: [{ tool: "caption", args: { transcribe: true, animate: "pop", karaoke: true } }],
+  },
+  {
+    id: "export_short",
+    label: "Export Short",
+    description: "Reframe 9:16, normalize -14 LUFS, and export Reels preset",
+    steps: [
+      { tool: "fit", args: { aspect: "9:16", width: 1080, fit: "crop" } },
+      { tool: "loudness", args: { input: "$prev", lufs: -14 } },
+      { tool: "export", args: { input: "$prev", preset: "reels" } },
+    ],
+    verifyPlatform: "reels",
+  },
+];
+
+let _cachedToolsContext: SkillToolsContext | null = null;
+
+export async function fetchSkillDoctor(force = false): Promise<SkillDoctorReport> {
+  const isOnline = await checkBackendAvailability();
+  if (!isOnline) {
+    return { ok: false, error: "Local backend offline (Browser Mode)" };
+  }
+  try {
+    const res = await fetch(`${API_BASE}/api/skills/ffmpeg/doctor${force ? "?force=true" : ""}`);
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+    return await res.json();
+  } catch (e: any) {
+    return { ok: false, error: e?.message || "Failed to reach doctor endpoint" };
+  }
+}
+
+export async function fetchSkillToolsContext(full = false): Promise<SkillToolsContext | null> {
+  if (_cachedToolsContext && !full) return _cachedToolsContext;
+  const isOnline = await checkBackendAvailability();
+  if (!isOnline) return null;
+  try {
+    const res = await fetch(`${API_BASE}/api/skills/ffmpeg/tools${full ? "?full=true" : ""}`);
+    if (!res.ok) return null;
+    const data = (await res.json()) as SkillToolsContext;
+    if (!full) _cachedToolsContext = data;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+export async function cancelSkillJob(jobId: string): Promise<{ job_id: string; cancelled: boolean }> {
+  try {
+    const res = await fetch(`${API_BASE}/api/skills/ffmpeg/cancel/${encodeURIComponent(jobId)}`, {
+      method: "POST",
+    });
+    if (!res.ok) return { job_id: jobId, cancelled: false };
+    return await res.json();
+  } catch {
+    return { job_id: jobId, cancelled: false };
+  }
+}
+
+async function _readSsePipeline(
+  res: Response,
+  onEvent: (evt: SkillLogEvent) => void
+): Promise<SkillLogEvent | null> {
+  if (!res.ok || !res.body) {
+    const errText = await res.text().catch(() => `HTTP ${res.status}`);
+    const errEvt: SkillLogEvent = { event: "pipeline_error", error: errText };
+    onEvent(errEvt);
+    return errEvt;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let finalEvent: SkillLogEvent | null = null;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() || "";
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("data:")) continue;
+      const jsonStr = trimmed.slice(5).trim();
+      if (!jsonStr) continue;
+      try {
+        const evt = JSON.parse(jsonStr) as SkillLogEvent;
+        onEvent(evt);
+        if (
+          evt.event === "pipeline_complete" ||
+          evt.event === "pipeline_error" ||
+          evt.event === "pipeline_cancelled"
+        ) {
+          finalEvent = evt;
+        }
+      } catch {
+        // Ignore malformed SSE chunks
+      }
+    }
+  }
+  return finalEvent;
+}
+
+export async function runSkillPipelineStream(
+  projectId: string,
+  steps: SkillPipelineStep[],
+  sourceAsset: string | undefined,
+  verifyPlatform: string | undefined,
+  onEvent: (evt: SkillLogEvent) => void
+): Promise<SkillLogEvent | null> {
+  const res = await fetch(`${API_BASE}/api/skills/ffmpeg/run-pipeline`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      project_id: projectId,
+      source_asset: sourceAsset || null,
+      verify_platform: verifyPlatform || null,
+      steps,
+    }),
+  });
+  return _readSsePipeline(res, onEvent);
+}
+
+// ─────────────────────────────────────────────────────────────
+// Milestone 2: Transcript-First Editing Helpers
+// ─────────────────────────────────────────────────────────────
+
+export interface TranscriptWord {
+  word: string;
+  start: number;
+  end: number;
+}
+
+export interface TranscriptSegment {
+  id: string;
+  start: number;
+  end: number;
+  text: string;
+  words?: TranscriptWord[];
+}
+
+export interface TranscriptResult {
+  project_id: string;
+  asset: string;
+  engine?: string;
+  language?: string;
+  segments: TranscriptSegment[];
+  cached?: boolean;
+  transcript_file?: string;
+}
+
+export async function transcribeAsset(
+  projectId: string,
+  assetFilename: string,
+  language?: string,
+  force = false
+): Promise<TranscriptResult> {
+  const res = await fetch(`${API_BASE}/api/skills/ffmpeg/transcribe`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      project_id: projectId,
+      asset_filename: assetFilename,
+      language: language || null,
+      force,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
+    throw new Error(err.detail || `Transcription failed (HTTP ${res.status})`);
+  }
+  return await res.json();
+}
+
+export async function applyTranscriptCutsStream(
+  projectId: string,
+  sourceAsset: string,
+  deleteSegmentIds: string[],
+  onEvent: (evt: SkillLogEvent) => void
+): Promise<SkillLogEvent | null> {
+  const res = await fetch(`${API_BASE}/api/skills/ffmpeg/apply-transcript-cuts`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      project_id: projectId,
+      source_asset: sourceAsset,
+      delete_segment_ids: deleteSegmentIds,
+    }),
+  });
+  return _readSsePipeline(res, onEvent);
+}
+
+// ─────────────────────────────────────────────────────────────
+// Milestone 3: Visual Verification (look.py Contact Sheet)
+// ─────────────────────────────────────────────────────────────
+
+export interface VisualLookResult {
+  ok: boolean;
+  asset: string;
+  sheet_file: string;
+  sheet_url: string;
+}
+
+export async function generateVisualLook(
+  projectId: string,
+  assetFilename: string,
+  tiles = "3x2",
+  safe?: string
+): Promise<VisualLookResult> {
+  const res = await fetch(`${API_BASE}/api/skills/ffmpeg/look`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      project_id: projectId,
+      asset_filename: assetFilename,
+      tiles,
+      safe: safe || null,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
+    throw new Error(err.detail || `Visual look failed (HTTP ${res.status})`);
+  }
+  return await res.json();
+}
+
+/**
+ * Syncs a verified `ffmpeg-skill` output asset back into KINO's TimelineProjectState
+ * without breaking existing manual edits or T0 text overlays.
+ */
+export function applyVerifiedAssetToTimeline(
+  timeline: TimelineProjectState,
+  outputAsset: any,
+  targetClipId?: string | null,
+  toolLabel?: string
+): TimelineProjectState {
+  if (!outputAsset || !outputAsset.filename) return timeline;
+
+  const resolvedUrl = outputAsset.url?.startsWith("http")
+    ? outputAsset.url
+    : `${API_BASE}${outputAsset.url}`;
+  const duration = Number(outputAsset.duration) > 0 ? Number(outputAsset.duration) : 4.0;
+  const width = Number(outputAsset.width) || timeline.width;
+  const height = Number(outputAsset.height) || timeline.height;
+
+  // Update canvas aspect ratio if the processed video changed orientation (e.g. 9:16 reframe)
+  let nextAspectRatio = timeline.aspectRatio;
+  let nextWidth = timeline.width;
+  let nextHeight = timeline.height;
+  if (outputAsset.has_video && width > 0 && height > 0) {
+    if (height > width) {
+      nextAspectRatio = "9:16";
+      nextWidth = 1080;
+      nextHeight = 1920;
+    } else if (width === height) {
+      nextAspectRatio = "1:1";
+      nextWidth = 1080;
+      nextHeight = 1080;
+    } else {
+      nextAspectRatio = "16:9";
+      nextWidth = 1920;
+      nextHeight = 1080;
+    }
+  }
+
+  let nextClips = [...(timeline.clips || [])];
+  const targetIdx = targetClipId ? nextClips.findIndex((c) => c.id === targetClipId) : -1;
+
+  if (targetIdx >= 0 && (nextClips[targetIdx].type === "video" || nextClips[targetIdx].type === "audio")) {
+    const prev = nextClips[targetIdx];
+    nextClips[targetIdx] = {
+      ...prev,
+      name: toolLabel ? `${outputAsset.filename}` : prev.name,
+      sourceAsset: outputAsset.filename,
+      sourceUrl: resolvedUrl,
+      duration,
+      trimStart: 0,
+      trimEnd: 0,
+    };
+  } else {
+    const isAudioOnly = outputAsset.has_video === false && outputAsset.has_audio;
+    const trackIndex = isAudioOnly ? 3 : 1;
+    const existingOnTrack = nextClips.filter((c) => c.trackIndex === trackIndex);
+    const startAt = existingOnTrack.reduce((max, c) => Math.max(max, c.start + c.duration), 0);
+
+    const newClip: TimelineClip = {
+      id: `clip-skill-${Date.now()}`,
+      name: outputAsset.filename,
+      type: isAudioOnly ? "audio" : "video",
+      start: startAt,
+      duration,
+      trimStart: 0,
+      trimEnd: 0,
+      trackIndex,
+      sourceAsset: outputAsset.filename,
+      sourceUrl: resolvedUrl,
+      transform: { x: 0, y: 0, width: 100, height: 100, scale: 1, rotation: 0, opacity: 1 },
+      audio: { volume: 100, muted: false, fadeIn: 0, fadeOut: 0, speed: 1 },
+    };
+    nextClips.push(newClip);
+  }
+
+  const maxClipEnd = nextClips.reduce((m, c) => Math.max(m, c.start + c.duration), 0);
+
+  return {
+    ...timeline,
+    width: nextWidth,
+    height: nextHeight,
+    aspectRatio: nextAspectRatio,
+    duration: Math.max(timeline.duration, maxClipEnd),
+    clips: nextClips,
+  };
+}

@@ -13,11 +13,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from backend.hyperframes.routes import router as hyperframes_router
 from backend.projects.routes import router as projects_router
 from backend.cli.routes import router as cli_router
+from backend.skills.routes import router as skills_router
 from backend.cli.runner import check_system_prerequisites, BIN_DIR
 from backend.projects.manager import ensure_projects_root, create_project, list_projects, get_project
 
@@ -58,11 +60,15 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# Enable CORS for Next.js frontend
+# Compress JSON composition/manifest payloads (HTML documents are the big win).
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+# Enable CORS for Next.js frontend.
+# Note: wildcard origins cannot be combined with credentialed requests.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -71,6 +77,7 @@ app.add_middleware(
 app.include_router(projects_router)
 app.include_router(hyperframes_router)
 app.include_router(cli_router)
+app.include_router(skills_router)
 
 # Direct System Endpoints
 @app.get("/")
@@ -95,8 +102,8 @@ def api_health():
     }
 
 @app.get("/api/system/prerequisites")
-def api_system_prerequisites():
-    return check_system_prerequisites()
+def api_system_prerequisites(force: bool = False):
+    return check_system_prerequisites(force=force)
 
 # Backward-compatible 1-click Demo Seed endpoint
 @app.post("/api/seed-demo")

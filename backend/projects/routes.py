@@ -6,8 +6,9 @@ Directly creates, inspects, and modifies project folders on disk.
 import os
 import json
 import logging
+import tempfile
 from typing import Dict, Any, List, Optional
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Body
+from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Body, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
@@ -18,6 +19,7 @@ from backend.projects.manager import (
     read_file,
     write_file,
     save_asset,
+    save_asset_path,
     get_project_dir,
     ensure_placeholder_assets,
     generate_project_manifest,
@@ -130,18 +132,48 @@ def serve_project_asset(project_id: str, filename: str):
         asset_path = os.path.join(proj_dir, base)
     if not os.path.exists(asset_path):
         raise HTTPException(status_code=404, detail="Asset not found")
-    return FileResponse(asset_path)
+    # Let the browser reuse media for seeking, but revalidate via ETag/Last-Modified:
+    # assets are overwritten in place (re-renders, same-name uploads), so a fixed
+    # max-age would serve stale video.
+    return FileResponse(asset_path, headers={"Cache-Control": "no-cache"})
 
 @router.post("/{project_id}/upload-footage")
-async def upload_project_footage(project_id: str, files: Optional[List[UploadFile]] = File(default=None)):
-    """Uploads raw video assets, analyzes them with MediaAnalyzer, and updates assets list."""
+@router.post("/{project_id}/assets")
+async def upload_project_footage(
+    project_id: str,
+    files: Optional[List[UploadFile]] = File(default=None),
+    file: Optional[UploadFile] = File(default=None)
+):
+    """Uploads raw video/audio/image assets, analyzes them with MediaAnalyzer, and updates assets list."""
     proj_dir = get_project_dir(project_id)
     uploaded = []
 
-    if files and len(files) > 0:
+    # Collect files from 'files' (list) or 'file' (single)
+    input_files: List[UploadFile] = []
+    if files:
         for f in files:
-            content = await f.read()
-            saved_path = save_asset(project_id, f.filename, content)
+            if f and f.filename:
+                input_files.append(f)
+    if file and file.filename and file not in input_files:
+        input_files.append(file)
+
+    if input_files:
+        assets_dir = os.path.join(proj_dir, "assets")
+        os.makedirs(assets_dir, exist_ok=True)
+        for f in input_files:
+            # Stream the upload to disk in chunks instead of buffering whole videos in RAM.
+            fd, tmp_path = tempfile.mkstemp(dir=assets_dir, suffix=os.path.splitext(f.filename)[1])
+            try:
+                with os.fdopen(fd, "wb") as out:
+                    while True:
+                        chunk = await f.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        out.write(chunk)
+                saved_path = save_asset_path(project_id, f.filename, tmp_path, update_manifest=False)
+            finally:
+                if os.path.exists(tmp_path):
+                    os.unlink(tmp_path)
             meta = {}
             try:
                 meta = analyzer.inspect_file(saved_path)
@@ -157,6 +189,7 @@ async def upload_project_footage(project_id: str, files: Optional[List[UploadFil
             elif "product" in f_lower or "solution" in f_lower or "demo" in f_lower:
                 shot_type = "PRODUCT_SHOT"
 
+            dur = meta.get("duration", 4.0) if meta else 4.0
             uploaded.append({
                 "clip_id": f"clip_{os.path.splitext(f.filename)[0]}",
                 "filename": f.filename,
@@ -164,16 +197,19 @@ async def upload_project_footage(project_id: str, files: Optional[List[UploadFil
                 "url": f"/api/projects/{project_id}/assets/{f.filename}",
                 "video_url": f"/api/projects/{project_id}/assets/{f.filename}",
                 "in_sec": 0.0,
-                "out_sec": meta.get("duration", 4.0),
-                "clip_duration": meta.get("duration", 4.0),
+                "out_sec": dur,
+                "clip_duration": dur,
                 "shot_type": shot_type,
                 "energy_level": 4,
                 "motion_score": 0.35,
                 "edge_density": 0.08,
                 "tags": [shot_type, "UPLOADED", "READY"],
-                "visual_summary": f"Uploaded clip: {f.filename} ({meta.get('duration', 4.0)}s)",
+                "visual_summary": f"Uploaded clip: {f.filename} ({dur:.1f}s)",
                 "meta": meta
             })
+
+        # Rebuild the manifest once for the whole batch instead of once per file.
+        generate_project_manifest(project_id, force=True)
 
         # Dynamically compose timeline index.html using the newly uploaded video clips
         video_files = [f for f in uploaded if f.get("filename", "").lower().endswith((".mp4", ".mov", ".webm", ".m4v"))]
@@ -218,10 +254,9 @@ async def upload_project_footage(project_id: str, files: Optional[List[UploadFil
                 except Exception as e:
                     logger.warning(f"Could not update meta duration: {e}")
     else:
-        # Load or generate demo footage
-        ensure_placeholder_assets(proj_dir)
+        # Return existing assets from project manifest (no dummy generation)
         proj = get_project(project_id)
-        uploaded = proj.get("assets", [])
+        uploaded = proj.get("assets", []) if proj else []
 
     decisions = get_project_decisions(project_id)
     return {
@@ -489,11 +524,6 @@ def delete_project(project_id: str):
         raise HTTPException(status_code=404, detail=f"Project '{project_id}' not found")
     shutil.rmtree(proj_dir, ignore_errors=True)
     return {"message": f"Project '{project_id}' deleted from disk", "project_id": project_id}
-
-@router.post("/{project_id}/assets")
-async def upload_project_assets(project_id: str, files: Optional[List[UploadFile]] = File(default=None)):
-    """Alias of upload-footage for /assets path (used by Media tab upload button)."""
-    return await upload_project_footage(project_id, files)
 
 @router.post("/{project_id}/timeline")
 def update_timeline_clip(project_id: str, req: ClipTimingUpdateRequest):

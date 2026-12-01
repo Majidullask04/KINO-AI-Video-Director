@@ -3,6 +3,14 @@
 import { TimelineProjectState, TimelineClip } from "@/types";
 import { API_BASE } from "@/utils/media";
 import { checkBackendAvailability } from "./storage-adapter";
+import {
+  fetchSkillToolsContext,
+  runSkillPipelineStream,
+  applyVerifiedAssetToTimeline,
+  SkillLogEvent,
+  SkillPipelineStep,
+  SkillToolsContext,
+} from "./ffmpeg-skills";
 
 export interface ByokSettings {
   provider: "gemini" | "openai" | "anthropic" | "groq" | "openrouter" | "local_cli";
@@ -16,8 +24,10 @@ export interface AiActionResult {
   updatedTimeline: TimelineProjectState;
   logMessage: string;
   actionsTaken: Array<{ type: string; description: string }>;
-  source: "local_cli" | "byok_api" | "builtin_rule";
+  source: "local_cli" | "byok_api" | "builtin_rule" | "ffmpeg_skill";
   previousTimeline?: TimelineProjectState;
+  skillEvents?: SkillLogEvent[];
+  verifiedAsset?: any;
 }
 
 const BYOK_STORAGE_KEY = "kino_byok_settings";
@@ -204,7 +214,7 @@ export async function testApiKey(
     const online = await checkBackendAvailability(true);
     return online
       ? { ok: true, message: "Connected to local FastAPI + CLI agent bridge!" }
-      : { ok: false, message: "Local FastAPI backend (http://127.0.0.1:8001) is not running." };
+      : { ok: false, message: "Local FastAPI backend (http://127.0.0.1:8000) is not running." };
   }
 
   const key = settings.apiKey.trim();
@@ -305,15 +315,57 @@ export async function testApiKey(
 export async function executeAiDirective(
   projectId: string,
   prompt: string,
-  currentTimeline: TimelineProjectState
+  currentTimeline: TimelineProjectState,
+  onSkillEvent?: (evt: SkillLogEvent) => void
 ): Promise<AiActionResult> {
   const byok = getByokSettings();
   const isOnline = await checkBackendAvailability();
+  const skillContext = isOnline ? await fetchSkillToolsContext() : null;
 
   // ── Path 1: In-Browser BYOK API (Gemini, OpenAI, OpenRouter) ──
   if (byok.apiKey && byok.apiKey.trim().length > 5 && byok.provider !== "local_cli") {
     try {
-      const result = await executeByokRequest(prompt, currentTimeline, byok);
+      const result = await executeByokRequest(prompt, currentTimeline, byok, skillContext);
+
+      // If LLM planned a deterministic ffmpeg-skill pipeline and backend is online, execute it!
+      if (isOnline && result.skillPipeline && result.skillPipeline.steps.length > 0) {
+        const events: SkillLogEvent[] = [];
+        const primaryVideo = currentTimeline.clips.find((c) => c.type === "video" && c.sourceAsset);
+        const sourceAsset = result.skillPipeline.source_asset || primaryVideo?.sourceAsset;
+
+        const finalEvt = await runSkillPipelineStream(
+          projectId,
+          result.skillPipeline.steps,
+          sourceAsset,
+          result.skillPipeline.verify_platform,
+          (evt) => {
+            events.push(evt);
+            onSkillEvent?.(evt);
+          }
+        );
+
+        if (finalEvt?.event === "pipeline_complete" && finalEvt.output_asset) {
+          const syncedTimeline = applyVerifiedAssetToTimeline(
+            result.timeline,
+            finalEvt.output_asset,
+            primaryVideo?.id,
+            result.skillPipeline.steps.map((s) => s.tool).join("->")
+          );
+          return {
+            updatedTimeline: syncedTimeline,
+            logMessage: `${result.message} (${finalEvt.message})`,
+            actionsTaken: [
+              ...result.actionsTaken,
+              { type: "ffmpeg_skill", description: `Verified output: ${finalEvt.output_file}` },
+            ],
+            source: "ffmpeg_skill",
+            previousTimeline: currentTimeline,
+            skillEvents: events,
+            verifiedAsset: finalEvt.output_asset,
+          };
+        }
+      }
+
       return {
         updatedTimeline: result.timeline,
         logMessage: result.message,
@@ -353,6 +405,46 @@ export async function executeAiDirective(
     }
   }
 
+  // ── Path 2.5: Zero-Key Local FFmpeg-Skill Intent Router (When Backend Online) ──
+  if (isOnline) {
+    const localPipeline = inferLocalSkillPipeline(prompt);
+    if (localPipeline) {
+      const primaryVideo = currentTimeline.clips.find((c) => c.type === "video" && c.sourceAsset);
+      if (primaryVideo?.sourceAsset) {
+        const events: SkillLogEvent[] = [];
+        const finalEvt = await runSkillPipelineStream(
+          projectId,
+          localPipeline.steps,
+          primaryVideo.sourceAsset,
+          localPipeline.verifyPlatform,
+          (evt) => {
+            events.push(evt);
+            onSkillEvent?.(evt);
+          }
+        );
+        if (finalEvt?.event === "pipeline_complete" && finalEvt.output_asset) {
+          const syncedTimeline = applyVerifiedAssetToTimeline(
+            currentTimeline,
+            finalEvt.output_asset,
+            primaryVideo.id
+          );
+          return {
+            updatedTimeline: syncedTimeline,
+            logMessage: finalEvt.message || "Executed local ffmpeg-skill pipeline.",
+            actionsTaken: localPipeline.steps.map((s) => ({
+              type: `ffmpeg_${s.tool}`,
+              description: `Executed ${s.tool}.py -> ${finalEvt.output_file}`,
+            })),
+            source: "ffmpeg_skill",
+            previousTimeline: currentTimeline,
+            skillEvents: events,
+            verifiedAsset: finalEvt.output_asset,
+          };
+        }
+      }
+    }
+  }
+
   // ── Path 3: Free Built-In Rules Engine (100% Free / Zero Key) ──
   const ruleResult = executeBuiltinRule(prompt, currentTimeline);
   return {
@@ -362,6 +454,31 @@ export async function executeAiDirective(
     source: "builtin_rule",
     previousTimeline: currentTimeline,
   };
+}
+
+function inferLocalSkillPipeline(
+  prompt: string
+): { steps: SkillPipelineStep[]; verifyPlatform?: string } | null {
+  const p = prompt.toLowerCase();
+  if (p.includes("silence") || p.includes("dead air") || p.includes("pause")) {
+    return { steps: [{ tool: "silence", args: { speech_aware: true } }] };
+  }
+  if (p.includes("loudness") || p.includes("normalize") || p.includes("lufs")) {
+    return { steps: [{ tool: "loudness", args: { lufs: -14 } }] };
+  }
+  if (p.includes("stabilize") || p.includes("shaky")) {
+    return { steps: [{ tool: "stabilize", args: {} }] };
+  }
+  if (p.includes("transcribe") || p.includes("burn caption") || p.includes("subtitles")) {
+    return { steps: [{ tool: "caption", args: { transcribe: true, animate: "pop", karaoke: true } }] };
+  }
+  if ((p.includes("reframe") || p.includes("crop")) && (p.includes("9:16") || p.includes("vertical") || p.includes("short") || p.includes("reel"))) {
+    return {
+      steps: [{ tool: "fit", args: { aspect: "9:16", width: 1080, fit: "crop" } }],
+      verifyPlatform: "reels",
+    };
+  }
+  return null;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -634,12 +751,24 @@ export function executeBuiltinRule(
 async function executeByokRequest(
   prompt: string,
   timeline: TimelineProjectState,
-  byok: ByokSettings
-): Promise<{ timeline: TimelineProjectState; message: string; actionsTaken: Array<{ type: string; description: string }> }> {
+  byok: ByokSettings,
+  skillContext?: SkillToolsContext | null
+): Promise<{
+  timeline: TimelineProjectState;
+  message: string;
+  actionsTaken: Array<{ type: string; description: string }>;
+  skillPipeline?: { source_asset?: string; verify_platform?: string; steps: SkillPipelineStep[] };
+}> {
+  const skillToolsBlock = skillContext
+    ? `\n\nDETERMINISTIC LOCAL FFMPEG-SKILL TOOLS (Contract-backed, sandboxed):\n${skillContext.tools
+        .map((t) => `- ${t.name} (${t.role}): ${t.description} | params: ${Object.keys(t.parameters).join(", ")}`)
+        .join("\n")}\n\nIf the user asks for real media processing (silence removal, loudness normalization, 9:16 crop/reframe, caption burning, stabilization, audio cleanup, platform export), include a "skill_pipeline" object:\n"skill_pipeline": { "source_asset": "<filename>", "verify_platform": "reels|youtube|tiktok|null", "steps": [{ "tool": "<tool_name>", "args": { ... } }] }`
+    : "";
+
   const systemPrompt = `You are an AI video director assistant. The user wants to modify their video timeline.
 Current timeline metadata: duration=${timeline.duration}s, width=${timeline.width}, height=${timeline.height}, aspectRatio=${timeline.aspectRatio}, totalClips=${timeline.clips.length}.
 Existing clips summary:
-${timeline.clips.map((c, i) => `[Clip ${i + 1}] id=${c.id}, name="${c.name}", type=${c.type}, start=${c.start}s, dur=${c.duration}s, track=${c.trackIndex}`).join("\n")}
+${timeline.clips.map((c, i) => `[Clip ${i + 1}] id=${c.id}, name="${c.name}", type=${c.type}, sourceAsset="${c.sourceAsset || ""}", start=${c.start}s, dur=${c.duration}s, track=${c.trackIndex}`).join("\n")}${skillToolsBlock}
 
 Respond ONLY with a JSON object conforming to this schema:
 {
@@ -979,5 +1108,6 @@ Respond ONLY with a JSON object conforming to this schema:
     timeline: nextTimeline,
     message: parsed.summary || "AI Director updated the composition successfully.",
     actionsTaken,
+    skillPipeline: parsed.skill_pipeline,
   };
 }

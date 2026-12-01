@@ -47,7 +47,6 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
   onCreateNewProject,
   onRefreshProjects,
 }) => {
-  const [activeTab, setActiveTab] = useState<"projects" | "remix">("projects");
   const [promptText, setPromptText] = useState<string>("");
   const [selectedCuts, setSelectedCuts] = useState<string[]>(["Hook", "Proof", "Turn", "CTA"]);
   const [isBrandKitOpen, setIsBrandKitOpen] = useState<boolean>(false);
@@ -207,7 +206,6 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
         <div className="space-y-1 pt-3 border-t border-white/[0.06] text-[#9E9E98]">
           <div
             onClick={() => {
-              setActiveTab("projects");
               setSearchQuery("");
             }}
             className="flex items-center justify-between px-3 py-1.5 rounded-lg hover:bg-white/[0.04] cursor-pointer text-xs transition-colors"
@@ -230,7 +228,6 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
 
           <div
             onClick={() => {
-              setActiveTab("projects");
               setSearchQuery(searchQuery === "archive" ? "" : "archive");
             }}
             className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs hover:bg-white/[0.04] cursor-pointer"
@@ -290,15 +287,13 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
           <h1 className="text-2xl font-bold tracking-tight text-[#F4F4F2]">
             Make something.
           </h1>
-          <a
-            href="https://discord.com"
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-1.5 text-xs text-[#9E9E98] hover:text-white transition-colors"
+          <button
+            onClick={onOpenStudio}
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-xs font-medium text-white transition-all shadow-sm"
           >
-            <MessageSquare size={13} />
-            <span>Talk to the team</span>
-          </a>
+            <span>Open Studio</span>
+            <ChevronRight size={13} />
+          </button>
         </header>
 
         {/* Content Area: Center Starter Card + Right Projects Grid */}
@@ -452,56 +447,32 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
           {/* B. Right Projects & Inspiration Island (flex-1 rounded-2xl island) */}
           <div className="flex-1 bg-[#181817] border border-white/[0.07] rounded-2xl p-5 flex flex-col justify-between overflow-y-auto shadow-xl">
             <div className="space-y-5">
-              {/* Top Promo Tip Card */}
-              <div className="bg-[#222220] border border-white/5 rounded-xl p-4 flex items-center justify-between relative overflow-hidden">
-                <div className="flex items-center gap-3">
-                  <div className="w-1 h-6 bg-[#34D399] rounded-full" />
-                  <span className="text-xs text-[#9E9E98]">
-                    Framey clicks and types in your apps for you.
-                  </span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-1">
-                    <span className="w-4 h-1 bg-white rounded-full" />
-                    <span className="w-1 h-1 bg-white/30 rounded-full" />
-                    <span className="w-1 h-1 bg-white/30 rounded-full" />
-                    <span className="w-1 h-1 bg-white/30 rounded-full" />
-                  </div>
-                  <FrameyMascot size={22} />
-                </div>
-              </div>
-
-              {/* Segmented Tabs: Your Projects | Remix Inspiration */}
-              <div className="flex items-center justify-between">
+              {/* Projects Header */}
+              <div className="flex items-center justify-between pb-1">
                 <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setActiveTab("projects")}
-                    className={`px-4 py-1.5 rounded-full text-xs font-medium transition-all ${
-                      activeTab === "projects"
-                        ? "bg-white text-black"
-                        : "text-[#9E9E98] hover:text-white"
-                    }`}
-                  >
-                    Your Projects
-                  </button>
-                  <button
-                    onClick={() => setActiveTab("remix")}
-                    className={`px-4 py-1.5 rounded-full text-xs font-medium transition-all ${
-                      activeTab === "remix"
-                        ? "bg-white text-black"
-                        : "text-[#9E9E98] hover:text-white"
-                    }`}
-                  >
-                    Remix Inspiration
-                  </button>
+                  <h2 className="text-sm font-semibold text-white">Your Video Productions</h2>
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-[#9E9E98] font-mono">
+                    {filteredProjects.length}
+                  </span>
                 </div>
               </div>
 
               {/* Visual Project Cards Grid */}
-              {activeTab === "projects" ? (
+              {filteredProjects.length === 0 ? (
+                <div className="flex flex-col items-center justify-center p-12 text-center border border-white/5 bg-[#222220]/50 rounded-2xl space-y-3">
+                  <div className="w-12 h-12 rounded-full bg-white/5 flex items-center justify-center text-zinc-400">
+                    <Film size={20} />
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-semibold text-white">No video productions found</h4>
+                    <p className="text-[11px] text-[#9E9E98] mt-1">
+                      Type a video description or click &quot;Let&apos;s go&quot; on the left to start editing.
+                    </p>
+                  </div>
+                </div>
+              ) : (
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                  {projects.map((p) => {
-                    const isVertical = p.aspect_ratio === "9:16";
+                  {filteredProjects.map((p) => {
                     return (
                       <div
                         key={p.id}
@@ -550,64 +521,23 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                     );
                   })}
                 </div>
-              ) : (
-                /* Remix Inspiration Templates */
-                <div className="grid grid-cols-2 gap-4">
-                  {[
-                    { title: "Viral Hook Reel", desc: "Kinetic typography over talking head", format: "9:16" },
-                    { title: "SaaS Product Reveal", desc: "Dark UI card showcase with split-screens", format: "16:9" },
-                    { title: "Social Stat Comparison", desc: "Side-by-side animated count-up cards", format: "9:16" },
-                    { title: "Antique Serif Title", desc: "Minimalist glowing typography overlay", format: "16:9" },
-                  ].map((tpl) => (
-                    <div
-                      key={tpl.title}
-                      onClick={() => {
-                        setPromptText(`Create a ${tpl.title}: ${tpl.desc}`);
-                      }}
-                      className="bg-[#222220] border border-white/5 hover:border-[#34D399]/40 rounded-xl p-4 cursor-pointer transition-all hover:-translate-y-0.5 flex flex-col justify-between min-h-[110px]"
-                    >
-                      <div>
-                        <div className="flex items-center justify-between">
-                          <h4 className="text-xs font-semibold text-[#F4F4F2]">{tpl.title}</h4>
-                          <span className="text-[10px] font-mono text-[#34D399] bg-[#34D399]/10 px-1.5 py-0.5 rounded">
-                            {tpl.format}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-[#9E9E98] mt-1">{tpl.desc}</p>
-                      </div>
-                      <span className="text-[10px] text-[#34D399] font-medium flex items-center gap-1 mt-2">
-                        Use template <ChevronRight size={10} />
-                      </span>
-                    </div>
-                  ))}
-                </div>
               )}
             </div>
 
-            {/* Bottom Update Pill & App Status */}
+            {/* Bottom App Status Bar */}
             <div className="flex items-center justify-between pt-4 border-t border-white/[0.06] text-xs">
-              <div className="flex items-center gap-2 bg-[#222220] px-3 py-1.5 rounded-full border border-white/5">
-                <FrameyMascot size={16} />
-                <span className="text-[11px] text-[#9E9E98]">
-                  There&apos;s a new update. <strong className="text-white cursor-pointer hover:underline">Click here.</strong>
-                </span>
+              <div className="flex items-center gap-2 text-[#9E9E98] text-[11px] font-mono">
+                <span className="w-2 h-2 rounded-full bg-[#34D399]" />
+                <span>KINO Studio · HyperFrames Deterministic Engine</span>
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2">
                 <button
                   onClick={() => setIsSettingsOpen(true)}
-                  className="pill-mint text-[11px] py-1.5 px-3 flex items-center gap-1.5 font-medium"
+                  className="text-[11px] text-[#9E9E98] hover:text-white px-2.5 py-1 rounded-lg hover:bg-white/5 transition-colors"
                 >
-                  <span>Update the app</span>
+                  Engine Settings
                 </button>
-                <a
-                  href="https://github.com/heygen-com/hyperframes"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-[11px] text-[#9E9E98] hover:text-white transition-colors"
-                >
-                  Feedback
-                </a>
               </div>
             </div>
           </div>

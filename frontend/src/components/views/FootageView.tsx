@@ -256,125 +256,125 @@ export const FootageView: React.FC<FootageViewProps> = ({
           </div>
         ) : (
           filteredClips.map((clip) => {
-          const clipPath = clip.video_url || clip.url || "";
-          const videoSrc = clipPath ? backendMediaUrl(clipPath) : "";
-          const clipId = clip.clip_id || clip.filename || "clip";
-          return (
-            <div
-              key={clipId}
-              className="studio-card"
-              style={{
-                padding: "0",
-                overflow: "hidden",
-                display: "flex",
-                flexDirection: "column",
-                gap: "0",
-                border: "1px solid #1C1C22",
-                transition: "border-color 0.15s ease",
-              }}
-            >
+            const clipPath = clip.video_url || clip.url || "";
+            const videoSrc = clipPath ? backendMediaUrl(clipPath) : "";
+            const clipId = clip.clip_id || clip.filename || "clip";
+            return (
               <div
+                key={clipId}
+                className="studio-card"
                 style={{
-                  aspectRatio: "16/9",
-                  backgroundColor: "#050507",
-                  position: "relative",
+                  padding: "0",
                   overflow: "hidden",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0",
+                  border: "1px solid #1C1C22",
+                  transition: "border-color 0.15s ease",
                 }}
               >
-                <video
-                  src={`${videoSrc}#t=0.5`}
-                  muted
-                  playsInline
-                  loop
-                  onMouseEnter={(e) => e.currentTarget.play().catch(() => {})}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.pause();
-                    e.currentTarget.currentTime = 0.5;
-                  }}
+                <div
                   style={{
-                    width: "100%",
-                    height: "100%",
-                    objectFit: "cover",
-                    display: "block",
-                    cursor: "pointer",
+                    aspectRatio: "16/9",
+                    backgroundColor: "#050507",
+                    position: "relative",
+                    overflow: "hidden",
                   }}
-                />
+                >
+                  <video
+                    src={`${videoSrc}#t=0.5`}
+                    muted
+                    playsInline
+                    loop
+                    onMouseEnter={(e) => e.currentTarget.play().catch(() => { })}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.pause();
+                      e.currentTarget.currentTime = 0.5;
+                    }}
+                    style={{
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "cover",
+                      display: "block",
+                      cursor: "pointer",
+                    }}
+                  />
 
-                <div style={{ position: "absolute", top: "8px", left: "8px", pointerEvents: "none" }}>
-                  <span className="tech-tag" style={{ backgroundColor: "rgba(12, 12, 14, 0.85)", textTransform: "uppercase" }}>
-                    {clip.shot_type}
-                  </span>
-                </div>
-
-                <div style={{ position: "absolute", bottom: "8px", right: "8px", pointerEvents: "none" }}>
-                  <span className="font-timecode" style={{ fontSize: "10px", padding: "2px 6px", borderRadius: "3px", backgroundColor: "rgba(0,0,0,0.8)", color: "#F4F4F6", border: "1px solid rgba(255,255,255,0.1)" }}>
-                    {formatSMPTE(clip.clip_duration || 3.0)}
-                  </span>
-                </div>
-              </div>
-
-              <div style={{ padding: "14px", display: "flex", flexDirection: "column", gap: "8px" }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
-                  <span style={{ fontSize: "12.5px", fontWeight: 600, color: "#F4F4F6", letterSpacing: "-0.01em", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {clip.filename || clip.clip_id}
-                  </span>
-                  <span style={{ fontSize: "10px", color: "#10B981", fontFamily: "ui-monospace, monospace" }}>
-                    {clip.edge_density ? `Edges: ${clip.edge_density}` : ""}
-                  </span>
-                </div>
-
-                <p style={{ fontSize: "11px", color: "#71717A", margin: 0, lineHeight: 1.4, minHeight: "30px" }}>
-                  &quot;{clip.visual_summary || clip.transcript || `Detected ${clip.shot_type} footage`}&quot;
-                </p>
-
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
-                  {clip.tags?.slice(0, 4).map((t) => (
-                    <span key={t} className="tech-tag" style={{ fontSize: "9px", padding: "1px 5px" }}>
-                      {t}
+                  <div style={{ position: "absolute", top: "8px", left: "8px", pointerEvents: "none" }}>
+                    <span className="tech-tag" style={{ backgroundColor: "rgba(12, 12, 14, 0.85)", textTransform: "uppercase" }}>
+                      {clip.shot_type}
                     </span>
-                  ))}
-                </div>
+                  </div>
 
-                <div style={{ borderTop: "1px solid #1C1C22", paddingTop: "10px", marginTop: "4px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                  <span style={{ fontSize: "10px", color: "#71717A", fontFamily: "ui-monospace, monospace" }}>
-                    Pacing {clip.energy_level}/5
-                  </span>
-                  <div style={{ display: "flex", gap: "3px", width: "70px" }}>
-                    {[1, 2, 3, 4, 5].map((lvl) => (
-                      <div
-                        key={lvl}
-                        style={{
-                          flex: 1,
-                          height: "4px",
-                          borderRadius: "1px",
-                          backgroundColor: lvl <= (clip.energy_level || 3) ? "#F59E0B" : "#222228",
-                        }}
-                      />
-                    ))}
+                  <div style={{ position: "absolute", bottom: "8px", right: "8px", pointerEvents: "none" }}>
+                    <span className="font-timecode" style={{ fontSize: "10px", padding: "2px 6px", borderRadius: "3px", backgroundColor: "rgba(0,0,0,0.8)", color: "#F4F4F6", border: "1px solid rgba(255,255,255,0.1)" }}>
+                      {formatSMPTE(clip.clip_duration || 3.0)}
+                    </span>
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => onAnalyzeClipFit(clip.clip_id || clip.filename || "")}
-                  disabled={isAnalyzingFit}
-                  className="btn-secondary"
-                  style={{
-                    width: "100%",
-                    marginTop: "6px",
-                    justifyContent: "center",
-                    gap: "6px",
-                    fontSize: "11px",
-                    padding: "6px 8px",
-                  }}
-                >
-                  <Target size={12} style={{ color: "#F59E0B" }} />
-                  Analyze StoryBeat Fit
-                </button>
+                <div style={{ padding: "14px", display: "flex", flexDirection: "column", gap: "8px" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+                    <span style={{ fontSize: "12.5px", fontWeight: 600, color: "#F4F4F6", letterSpacing: "-0.01em", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {clip.filename || clip.clip_id}
+                    </span>
+                    <span style={{ fontSize: "10px", color: "#10B981", fontFamily: "ui-monospace, monospace" }}>
+                      {clip.edge_density ? `Edges: ${clip.edge_density}` : ""}
+                    </span>
+                  </div>
+
+                  <p style={{ fontSize: "11px", color: "#71717A", margin: 0, lineHeight: 1.4, minHeight: "30px" }}>
+                    &quot;{clip.visual_summary || clip.transcript || `Detected ${clip.shot_type} footage`}&quot;
+                  </p>
+
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+                    {clip.tags?.slice(0, 4).map((t) => (
+                      <span key={t} className="tech-tag" style={{ fontSize: "9px", padding: "1px 5px" }}>
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div style={{ borderTop: "1px solid #1C1C22", paddingTop: "10px", marginTop: "4px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <span style={{ fontSize: "10px", color: "#71717A", fontFamily: "ui-monospace, monospace" }}>
+                      Pacing {clip.energy_level}/5
+                    </span>
+                    <div style={{ display: "flex", gap: "3px", width: "70px" }}>
+                      {[1, 2, 3, 4, 5].map((lvl) => (
+                        <div
+                          key={lvl}
+                          style={{
+                            flex: 1,
+                            height: "4px",
+                            borderRadius: "1px",
+                            backgroundColor: lvl <= (clip.energy_level || 3) ? "#F59E0B" : "#222228",
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onAnalyzeClipFit(clip.clip_id || clip.filename || "")}
+                    disabled={isAnalyzingFit}
+                    className="btn-secondary"
+                    style={{
+                      width: "100%",
+                      marginTop: "6px",
+                      justifyContent: "center",
+                      gap: "6px",
+                      fontSize: "11px",
+                      padding: "6px 8px",
+                    }}
+                  >
+                    <Target size={12} style={{ color: "#F59E0B" }} />
+                    Analyze StoryBeat Fit
+                  </button>
+                </div>
               </div>
-            </div>
-          );
-        }))}
+            );
+          }))}
       </div>
 
       {/* 4. AI StoryBeat Fit Recommender Modal Overlay */}

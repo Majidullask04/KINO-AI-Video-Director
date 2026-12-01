@@ -54,9 +54,12 @@ class AutonomousPlanRequest(BaseModel):
     custom_stages: Optional[List[Dict[str, Any]]] = None
 
 @router.get("/prerequisites")
-def get_prerequisites():
-    """Checks host system for Node >= 22, FFmpeg, FFprobe, and HyperFrames."""
-    return check_system_prerequisites()
+def get_prerequisites(force: bool = False):
+    """Checks host system for Node >= 22, FFmpeg, FFprobe, and HyperFrames.
+
+    Results are cached briefly; pass ?force=1 for an explicit re-scan.
+    """
+    return check_system_prerequisites(force=force)
 
 @router.get("/agents")
 def list_agents():

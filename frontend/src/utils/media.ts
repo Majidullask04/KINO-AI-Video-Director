@@ -1,4 +1,5 @@
-export const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001").replace(/\/+$/, "");
+// Canonical backend port is 8000 (README, Dockerfile, entrypoint.sh, next.config.ts rewrites).
+export const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
 
 export const backendMediaUrl = (path: string): string => {
   if (!path) return "";

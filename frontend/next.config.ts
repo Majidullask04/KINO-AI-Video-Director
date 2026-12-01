@@ -1,6 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  productionBrowserSourceMaps: false,
+  experimental: {
+    // Tree-shake `lucide-react` icon imports instead of bundling the barrel file.
+    optimizePackageImports: ["lucide-react"],
+  },
   devIndicators: false,
   async rewrites() {
     return [

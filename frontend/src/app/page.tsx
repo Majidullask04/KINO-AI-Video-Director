@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import dynamic from "next/dynamic";
 import { SidebarNav, ScreenId } from "@/components/SidebarNav";
 import {
   Project,
@@ -14,7 +15,6 @@ import {
   ClipFitAnalysis,
   VersionDiffItem,
 } from "@/types";
-import { Cpu, ShieldCheck, History } from "lucide-react";
 import { API_BASE, backendMediaUrl } from "@/utils/media";
 import {
   listProjects,
@@ -24,22 +24,15 @@ import {
   checkBackendAvailability,
 } from "@/lib/storage-adapter";
 
-// Modular Studio Views
+// Modular Studio Views (only the two screens this shell renders)
 import { HomeDashboardView } from "@/components/views/HomeDashboardView";
-import { LandingView } from "@/components/views/LandingView";
-import { DashboardView } from "@/components/views/DashboardView";
-import { WizardView } from "@/components/views/WizardView";
-import { ReferenceView } from "@/components/views/ReferenceView";
-import { FootageView } from "@/components/views/FootageView";
 import { StudioView } from "@/components/views/StudioView";
-import { RegistryView } from "@/components/views/RegistryView";
-import { ExportView } from "@/components/views/ExportView";
-import { PublishingView } from "@/components/views/PublishingView";
-import { SettingsView } from "@/components/views/SettingsView";
-import { VersionDiffView } from "@/components/VersionDiffView";
-import { HyperFramesLintModal } from "@/components/HyperFramesLintModal";
-import { CheckpointHistoryModal } from "@/components/CheckpointHistoryModal";
-import { CliTerminalDrawer } from "@/components/CliTerminalDrawer";
+
+// The terminal drawer is hidden until opened, so keep it out of the initial bundle.
+const CliTerminalDrawer = dynamic(
+  () => import("@/components/CliTerminalDrawer").then((m) => m.CliTerminalDrawer),
+  { ssr: false }
+);
 
 export default function Home() {
   const [currentScreen, setCurrentScreen] = useState<ScreenId>("landing");

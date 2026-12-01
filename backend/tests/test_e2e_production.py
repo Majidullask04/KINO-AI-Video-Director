@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 KINO Production E2E Self-Test Suite
-Tests all 6 critical backend flows against the live server at http://127.0.0.1:8001:
+Tests all 6 critical backend flows against the live server at http://127.0.0.1:8000:
 - Step 1: Create project `kino-e2e-test`
 - Step 2: Generate 3s test media via FFmpeg and upload via POST /assets, verify manifest.json
 - Step 3: Update STORYBOARD.md & SCRIPT.md via directives API, verify disk persistence
@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 import requests
 
-BASE_URL = "http://127.0.0.1:8001"
+BASE_URL = "http://127.0.0.1:8000"
 PROJECT_ID = "kino-e2e-test"
 
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -49,7 +49,7 @@ def run_test():
         check("Backend service is online", r.status_code == 200, f"HTTP {r.status_code}")
     except Exception as e:
         check("Backend service is online", False, str(e))
-        print("\n[FATAL] Backend is not running on port 8001.")
+        print("\n[FATAL] Backend is not running on port 8000.")
         return 1
 
     # ── Step 1: Create project ──────────────────────────────────────

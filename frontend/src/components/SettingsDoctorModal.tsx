@@ -20,10 +20,10 @@ export const SettingsDoctorModal: React.FC<SettingsDoctorModalProps> = ({ isOpen
     }
   }, [isOpen]);
 
-  const loadPrerequisites = async () => {
+  const loadPrerequisites = async (force = false) => {
     setIsLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/cli/prerequisites`);
+      const res = await fetch(`${API_BASE}/api/cli/prerequisites${force ? "?force=1" : ""}`);
       if (res.ok) {
         const data = await res.json();
         setPrereqs(data);
@@ -164,7 +164,7 @@ export const SettingsDoctorModal: React.FC<SettingsDoctorModalProps> = ({ isOpen
         {/* Footer */}
         <div className="p-4 border-t border-white/[0.08] flex items-center justify-between bg-[#181817]">
           <button
-            onClick={loadPrerequisites}
+            onClick={() => loadPrerequisites(true)}
             className="text-xs text-[#9E9E98] hover:text-[#F4F4F2] flex items-center gap-1.5 transition-colors"
           >
             <RefreshCw size={12} />
