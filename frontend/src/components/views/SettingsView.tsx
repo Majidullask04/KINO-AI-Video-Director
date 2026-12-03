@@ -1,5 +1,6 @@
 "use client";
 
+import { authFetch } from "@/lib/auth-fetch";
 import React, { useState, useEffect } from "react";
 import {
   SlidersHorizontal,
@@ -55,7 +56,7 @@ export function SettingsView({
   const fetchPrereqs = async () => {
     setIsLoadingPrereqs(true);
     try {
-      const res = await fetch(`${API_BASE}/api/system/prerequisites`);
+      const res = await authFetch(`${API_BASE}/api/system/prerequisites`);
       if (res.ok) {
         const data = await res.json();
         setPrereqs(data);
@@ -69,7 +70,7 @@ export function SettingsView({
 
   const fetchAgents = async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/cli/agents`);
+      const res = await authFetch(`${API_BASE}/api/cli/agents`);
       if (res.ok) {
         const data = await res.json();
         setAgents(data.agents || []);
@@ -166,7 +167,7 @@ export function SettingsView({
           <div style={{ backgroundColor: "#0C0C0E", border: "1px solid #1F1F26", borderRadius: "6px", padding: "12px" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "4px" }}>
               <span style={{ fontSize: "10px", fontFamily: "ui-monospace, monospace", color: "#71717A" }}>STATE STORAGE</span>
-              <span style={{ color: "#F59E0B", fontSize: "10px" }}>Local-First</span>
+              <span style={{ color: "#E29224", fontSize: "10px" }}>Local-First</span>
             </div>
             <div style={{ fontSize: "14px", fontWeight: 700, color: "#F4F4F6", fontFamily: "ui-monospace, monospace" }}>
               projects/ (No DB)
@@ -238,7 +239,7 @@ export function SettingsView({
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "12px" }}>
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <SlidersHorizontal size={16} color="#F59E0B" />
+              <SlidersHorizontal size={16} color="#E29224" />
               <h2 style={{ fontSize: "15px", fontWeight: 700, color: "#F4F4F6", margin: 0 }}>
                 Director Style Preferences & frame.md Tokens
               </h2>
@@ -268,7 +269,7 @@ export function SettingsView({
             <tbody>
               {preferences.map((p) => (
                 <tr key={p.id} style={{ borderBottom: "1px solid #16161A" }}>
-                  <td style={{ padding: "10px 14px", fontFamily: "ui-monospace, monospace", color: "#F59E0B", fontSize: "11px" }}>
+                  <td style={{ padding: "10px 14px", fontFamily: "ui-monospace, monospace", color: "#E29224", fontSize: "11px" }}>
                     {p.category}
                   </td>
                   <td style={{ padding: "10px 14px", color: "#F4F4F6" }}>

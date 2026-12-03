@@ -1,0 +1,72 @@
+:root {
+  color-scheme: dark;
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem;
+  --text-display-s: 1.44rem; --text-display: 1.728rem; --text-section: 1.2rem; --text-title: 1rem; --text-lead: 1rem;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+  --container: 1440px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
+  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+  /* Deep-Dark NLE palette · neutral black canvas + warm amber action color.
+   * Reference: Dribbble shot 26603368 "Modern Online Video Editing Tool UI"
+   * (#0A0A0A canvas · #E29224 action · #268A24 ok · #C03C21 alert · #CBC8C5 ink) */
+  --color-paper: #0a0a0a;
+  --color-paper-2: #111110;
+  --color-paper-3: #191918;
+  --color-ink: #cbc8c5;
+  --color-ink-2: #b5b2af;
+  --color-muted: #8b8886;
+  --color-rule: #262524;
+  --color-rule-2: #3a3836;
+  --color-accent: #e29224;
+  --color-accent-2: #c03c21;
+  --color-accent-hover: #f5a93f;
+  --color-accent-ink: #1a1206;
+  --color-focus: #f5a93f;
+  --color-error: #e0553f;
+  --color-success: #3dbb5f;
+  --color-warning: #f0a93c;
+  --color-scrim: rgba(10, 10, 10, 0.82);
+  --color-thumb: rgba(203, 200, 197, 0.28);
+  --color-thumb-hover: rgba(203, 200, 197, 0.5);
+  /* Component-facing aliases used by AuthGate / chat surfaces */
+  --color-elevated: #1c1b1a;
+  --color-panel: #111110;
+  --color-hairline: #262524;
+  --color-ink-muted: #8b8886;
+  --font-display: var(--font-mona), "Mona Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-body: var(--font-display);
+  --font-mono-face: var(--font-mono), "JetBrains Mono", ui-monospace, monospace;
+  --radius-card: 2px;
+  --radius-pill: 2px;
+  --rule-hair: 1px;
+  --shadow-card: 0 24px 48px -24px rgba(0, 0, 0, 0.7);
+  --tracking-display: -0.015em;
+  --display-weight: 300;
+  --display-stretch: 125%;
+}
+
+@theme inline {
+  --color-paper: var(--color-paper);
+  --color-paper-2: var(--color-paper-2);
+  --color-paper-3: var(--color-paper-3);
+  --color-ink: var(--color-ink);
+  --color-ink-2: var(--color-ink-2);
+  --color-muted: var(--color-muted);
+  --color-rule: var(--color-rule);
+  --color-rule-2: var(--color-rule-2);
+  --color-accent: var(--color-accent);
+  --color-accent-2: var(--color-accent-2);
+  --color-accent-hover: var(--color-accent-hover);
+  --color-accent-ink: var(--color-accent-ink);
+  --color-focus: var(--color-focus);
+  --color-error: var(--color-error);
+  --color-success: var(--color-success);
+  --color-warning: var(--color-warning);
+  --color-elevated: var(--color-elevated);
+  --color-panel: var(--color-panel);
+  --color-hairline: var(--color-hairline);
+  --color-ink-muted: var(--color-ink-muted);
+  --font-sans: var(--font-body);
+  --font-mono: var(--font-mono-face);
+}

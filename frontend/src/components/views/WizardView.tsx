@@ -43,7 +43,7 @@ export const WizardView: React.FC<WizardViewProps> = ({
         {/* Left Column: Production Brief */}
         <div className="studio-card" style={{ display: "flex", flexDirection: "column", gap: "16px", padding: "20px" }}>
           <div>
-            <span style={{ fontSize: "10px", fontFamily: "ui-monospace, monospace", color: "#F59E0B", fontWeight: 600, letterSpacing: "0.06em" }}>
+            <span style={{ fontSize: "10px", fontFamily: "ui-monospace, monospace", color: "#E29224", fontWeight: 600, letterSpacing: "0.06em" }}>
               STEP 01 // PRODUCTION BRIEF
             </span>
             <h2 style={{ fontSize: "15px", fontWeight: 700, color: "#F4F4F6", margin: "4px 0 2px 0" }}>
@@ -89,7 +89,7 @@ export const WizardView: React.FC<WizardViewProps> = ({
                       padding: "10px 12px",
                       borderRadius: "5px",
                       backgroundColor: isSelected ? "#1C1C24" : "#101014",
-                      border: isSelected ? "1px solid #F59E0B" : "1px solid #222228",
+                      border: isSelected ? "1px solid #E29224" : "1px solid #222228",
                       cursor: "pointer",
                       display: "flex",
                       flexDirection: "column",
@@ -111,7 +111,7 @@ export const WizardView: React.FC<WizardViewProps> = ({
 
           <div>
             <label style={{ display: "block", fontSize: "11.5px", fontWeight: 600, color: "#D4D4D8", marginBottom: "6px" }}>
-              Target Duration: <strong style={{ color: "#F59E0B" }}>{newDuration}s</strong>
+              Target Duration: <strong style={{ color: "#E29224" }}>{newDuration}s</strong>
             </label>
             <div style={{ display: "flex", gap: "8px" }}>
               {[10.0, 12.0, 15.0, 30.0, 60.0].map((dur) => (
@@ -121,9 +121,9 @@ export const WizardView: React.FC<WizardViewProps> = ({
                   onClick={() => setNewDuration(dur)}
                   style={{
                     flex: 1,
-                    backgroundColor: newDuration === dur ? "#F59E0B" : "#121215",
+                    backgroundColor: newDuration === dur ? "#E29224" : "#121215",
                     color: newDuration === dur ? "#09090B" : "#A1A1AA",
-                    border: newDuration === dur ? "1px solid #F59E0B" : "1px solid #222228",
+                    border: newDuration === dur ? "1px solid #E29224" : "1px solid #222228",
                     fontWeight: 600,
                     fontFamily: "ui-monospace, monospace",
                   }}
@@ -151,7 +151,7 @@ export const WizardView: React.FC<WizardViewProps> = ({
         {/* Right Column: Technical Specifications */}
         <div className="studio-card" style={{ display: "flex", flexDirection: "column", gap: "16px", padding: "20px" }}>
           <div>
-            <span style={{ fontSize: "10px", fontFamily: "ui-monospace, monospace", color: "#F59E0B", fontWeight: 600, letterSpacing: "0.06em" }}>
+            <span style={{ fontSize: "10px", fontFamily: "ui-monospace, monospace", color: "#E29224", fontWeight: 600, letterSpacing: "0.06em" }}>
               STEP 02 // TECHNICAL SPECS
             </span>
             <h2 style={{ fontSize: "15px", fontWeight: 700, color: "#F4F4F6", margin: "4px 0 2px 0" }}>
@@ -181,7 +181,7 @@ export const WizardView: React.FC<WizardViewProps> = ({
                       padding: "12px 10px",
                       borderRadius: "5px",
                       backgroundColor: isSelected ? "#1C1C24" : "#101014",
-                      border: isSelected ? "1px solid #F59E0B" : "1px solid #222228",
+                      border: isSelected ? "1px solid #E29224" : "1px solid #222228",
                       cursor: "pointer",
                       display: "flex",
                       flexDirection: "column",
@@ -194,8 +194,8 @@ export const WizardView: React.FC<WizardViewProps> = ({
                       style={{
                         width: `${item.width}px`,
                         height: `${item.height}px`,
-                        border: isSelected ? "1.5px solid #F59E0B" : "1.5px solid #3F3F46",
-                        backgroundColor: isSelected ? "rgba(245, 158, 11, 0.15)" : "#16161A",
+                        border: isSelected ? "1.5px solid #E29224" : "1.5px solid #3F3F46",
+                        backgroundColor: isSelected ? "rgba(226, 146, 36, 0.15)" : "#16161A",
                         borderRadius: "2px",
                       }}
                     />
@@ -228,7 +228,7 @@ export const WizardView: React.FC<WizardViewProps> = ({
                     style={{
                       backgroundColor: isSelected ? "#1C1C24" : "#121215",
                       color: isSelected ? "#F4F4F6" : "#A1A1AA",
-                      border: isSelected ? "1px solid #F59E0B" : "1px solid #222228",
+                      border: isSelected ? "1px solid #E29224" : "1px solid #222228",
                       fontSize: "11px",
                       fontFamily: "ui-monospace, monospace",
                     }}
@@ -255,7 +255,7 @@ export const WizardView: React.FC<WizardViewProps> = ({
                     style={{
                       backgroundColor: isSelected ? "#1C1C24" : "#121215",
                       color: isSelected ? "#F4F4F6" : "#A1A1AA",
-                      border: isSelected ? "1px solid #F59E0B" : "1px solid #222228",
+                      border: isSelected ? "1px solid #E29224" : "1px solid #222228",
                       fontSize: "11px",
                       padding: "6px 8px",
                     }}

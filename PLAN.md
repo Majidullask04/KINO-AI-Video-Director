@@ -1,0 +1,25 @@
+# KINO-AI-Video-Director — Production Execution Plan (Firebase Auth + Firestore Edition)
+
+- [x] **Phase 1: Firebase Auth & Firestore Persistence Layer**
+  - [x] Frontend Firebase Client SDK (`frontend/src/lib/firebase.ts`) + Sign-In/Sign-Up gate & user menu
+  - [x] Backend `firebase-admin` + `get_current_user()` auth middleware (`backend/db/firebase.py`)
+  - [x] Firestore data model under `users/{uid}/...` (`settings`, `projects`, `revisions`, `assets`, `messages`, `jobs`)
+  - [x] Production `firestore.rules` scoped to `request.auth.uid == userId`
+  - [x] Per-`uid` immutable disk workspace (`projects/{uid}/{projectId}/assets/`) + authenticated REST endpoints
+- [x] **Phase 2: Hardened `ffmpeg-skill` Worker (The Hands)**
+  - [x] System FFmpeg 9.1+ priority + `resolve_sandboxed_path` scoped to `projects/{uid}/{projectId}/assets/`
+  - [x] Job cancellation (`POST /api/skills/ffmpeg/cancel/{job_id}`) & intermediate `$prev` temp cleanup
+  - [x] Local transcription (`POST /api/skills/ffmpeg/transcribe`) cached to Firestore `assets/{assetId}.transcript`
+  - [x] Auto `look.py` 3x2 contact sheet generation saved to Firestore `jobs/{jobId}.contactSheetUrl`
+- [x] **Phase 3: Unified Agentic Director (The Brain + Hands Loop)**
+  - [x] `POST /api/agent/execute` (SSE) scoped to `uid`
+  - [x] 4-Stage Closed Loop (`PERCEIVE -> PLAN -> ACT -> VERIFY & PERSIST`) using Gemini 3.x/4 + Firestore
+- [x] **Phase 4: Thin Frontend & On-Screen Editing (`frontend/`)**
+  - [x] Attach Firebase ID token (`Authorization: Bearer <idToken>`) to all FastAPI requests
+  - [x] Hydrate `project`, `timeline`, `assets`, `messages`, and `Undo`/`Redo` from FastAPI/Firestore
+  - [x] Inline `T0` caption editing on Center Stage (burn only on Export)
+- [x] **Phase 5: Studio UI Polish & Bug Fixes**
+  - [x] Left Panel 2-tab switcher (`AI Director` | `Skills (42)`), unified health state, `h-screen` viewport lock, docked CLI drawer, WCAG AA contrast
+- [x] **Phase 6: Launcher, Env Templates & Full E2E Verification**
+  - [x] `frontend/.env.example`, `backend/.env.example`, executable `start-kino.sh`
+  - [x] Pass Auth Guard (`401`), Doctor (`42/42`), 100% Firestore Persistence, Real Audio Captions, Security & Cleanup, and `npm run build`

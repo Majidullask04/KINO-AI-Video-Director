@@ -1,5 +1,6 @@
 "use client";
 
+import { authFetch } from "@/lib/auth-fetch";
 import {
   Project,
   CutDecision,
@@ -38,7 +39,7 @@ export async function checkBackendAvailability(force = false): Promise<boolean> 
   const timeoutId = setTimeout(() => controller.abort(), 800);
 
   try {
-    const res = await fetch(`${API_BASE}/api/health`, {
+    const res = await authFetch(`${API_BASE}/api/health`, {
       method: "GET",
       signal: controller.signal,
     });
@@ -98,7 +99,7 @@ export async function listProjects(): Promise<Project[]> {
 
   if (isOnline) {
     try {
-      const res = await fetch(`${API_BASE}/api/projects`);
+      const res = await authFetch(`${API_BASE}/api/projects`);
       if (res.ok) {
         const data = await res.json();
         const projs: Project[] = data.projects || [];
@@ -152,7 +153,7 @@ export async function createProject(params: {
 
   if (isOnline) {
     try {
-      const res = await fetch(`${API_BASE}/api/projects`, {
+      const res = await authFetch(`${API_BASE}/api/projects`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -180,7 +181,7 @@ export async function createProject(params: {
   // Initialize standard starter files in IndexedDB
   const starterStoryboard = `# Storyboard: ${project.title}\n\n## Creative Brief\nDirecting: ${project.title}\n\n## Narrative Beats\n- Beat 1: Hook (0s-3s)\n- Beat 2: Core Concept (3s-6s)\n- Beat 3: Features & Demo (6s-9s)\n- Beat 4: Call to Action (9s-12s)\n`;
   const starterScript = `# Script: ${project.title}\n\n[Hook] Welcome to KINO Studio.\n[Body] Edit any element manually or with AI.\n[CTA] Export in browser or local MP4.\n`;
-  const starterFrameMd = `# Brand Tokens: ${project.title}\n\n- Primary Accent: #34D399\n- Canvas Background: #0F0F0E\n- Typography: Inter, sans-serif\n`;
+  const starterFrameMd = `# Brand Tokens: ${project.title}\n\n- Primary Accent: #E29224\n- Canvas Background: #0A0A0A\n- Typography: Inter, sans-serif\n`;
 
   await saveFile(projId, "STORYBOARD.md", starterStoryboard);
   await saveFile(projId, "SCRIPT.md", starterScript);
@@ -227,7 +228,7 @@ export async function getProjectDetails(projectId: string): Promise<{
 
   if (isOnline) {
     try {
-      const res = await fetch(`${API_BASE}/api/projects/${projectId}`);
+      const res = await authFetch(`${API_BASE}/api/projects/${projectId}`);
       if (res.ok) {
         const data = await res.json();
         const project = data.project;
@@ -270,7 +271,7 @@ export async function deleteProject(projectId: string): Promise<void> {
   const isOnline = await checkBackendAvailability();
   if (isOnline) {
     try {
-      await fetch(`${API_BASE}/api/projects/${projectId}`, { method: "DELETE" });
+      await authFetch(`${API_BASE}/api/projects/${projectId}`, { method: "DELETE" });
     } catch (e) {
       console.warn("Backend deleteProject error:", e);
     }
@@ -292,7 +293,7 @@ export async function getFile(projectId: string, filename: string): Promise<stri
 
   if (isOnline) {
     try {
-      const res = await fetch(`${API_BASE}/api/projects/${projectId}/files/${filename}`);
+      const res = await authFetch(`${API_BASE}/api/projects/${projectId}/files/${filename}`);
       if (res.ok) {
         const data = await res.json();
         const content = data.content || "";
@@ -313,7 +314,7 @@ export async function saveFile(projectId: string, filename: string, content: str
 
   if (isOnline) {
     try {
-      await fetch(`${API_BASE}/api/projects/${projectId}/files/${filename}`, {
+      await authFetch(`${API_BASE}/api/projects/${projectId}/files/${filename}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content }),
@@ -370,7 +371,7 @@ export async function saveAsset(projectId: string, file: File): Promise<LocalAss
     try {
       const formData = new FormData();
       formData.append("files", file);
-      const res = await fetch(`${API_BASE}/api/projects/${projectId}/assets`, {
+      const res = await authFetch(`${API_BASE}/api/projects/${projectId}/assets`, {
         method: "POST",
         body: formData,
       });
@@ -402,7 +403,7 @@ export async function deleteAsset(projectId: string, assetIdOrFilename: string):
   const isOnline = await checkBackendAvailability();
   if (isOnline) {
     try {
-      await fetch(`${API_BASE}/api/projects/${projectId}/assets/${encodeURIComponent(assetIdOrFilename)}`, {
+      await authFetch(`${API_BASE}/api/projects/${projectId}/assets/${encodeURIComponent(assetIdOrFilename)}`, {
         method: "DELETE",
       });
     } catch (e) {
@@ -429,7 +430,7 @@ export async function listAssets(projectId: string): Promise<LocalAssetRecord[]>
 
   if (isOnline) {
     try {
-      const res = await fetch(`${API_BASE}/api/projects/${projectId}/manifest`);
+      const res = await authFetch(`${API_BASE}/api/projects/${projectId}/manifest`);
       if (res.ok) {
         const data = await res.json();
         const backendAssets = (data.assets || []).map((a: any) => ({
@@ -502,7 +503,7 @@ export async function createCheckpoint(
   const isOnline = await checkBackendAvailability();
   if (isOnline) {
     try {
-      await fetch(`${API_BASE}/api/checkpoints/${projectId}`, {
+      await authFetch(`${API_BASE}/api/checkpoints/${projectId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: checkpoint.name }),
@@ -526,6 +527,21 @@ export async function deleteCheckpoint(checkpointId: string): Promise<void> {
 // ─────────────────────────────────────────────────────────────
 
 export async function getTimeline(projectId: string): Promise<TimelineProjectState> {
+  const isOnline = await checkBackendAvailability();
+  if (isOnline) {
+    try {
+      const res = await authFetch(`${API_BASE}/api/projects/${projectId}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.timeline && Array.isArray(data.timeline.tracks) && data.timeline.tracks.length > 0) {
+          return data.timeline as TimelineProjectState;
+        }
+      }
+    } catch (e) {
+      console.warn("Backend getTimeline failed, falling back:", e);
+    }
+  }
+
   const db = await openDatabase();
   const tx = db.transaction("timelines", "readonly");
   const store = tx.objectStore("timelines");
@@ -564,7 +580,28 @@ export async function getTimeline(projectId: string): Promise<TimelineProjectSta
   return emptyState;
 }
 
-export async function saveTimeline(projectId: string, state: TimelineProjectState): Promise<void> {
+export async function saveTimeline(
+  projectId: string,
+  state: TimelineProjectState,
+  opts?: { label?: string; recordRevision?: boolean }
+): Promise<void> {
+  const isOnline = await checkBackendAvailability();
+  if (isOnline) {
+    try {
+      await authFetch(`${API_BASE}/api/projects/${projectId}/timeline`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          timeline: state,
+          label: opts?.label || "Timeline edit",
+          record_revision: opts?.recordRevision !== false,
+        }),
+      });
+    } catch (e) {
+      console.warn("Backend saveTimeline failed:", e);
+    }
+  }
+
   const db = await openDatabase();
   const tx = db.transaction("timelines", "readwrite");
   tx.objectStore("timelines").put({ ...state, projectId });
@@ -572,6 +609,37 @@ export async function saveTimeline(projectId: string, state: TimelineProjectStat
   // Two-way sync: serialize timeline into deterministic HyperFrames index.html
   const html = serializeTimelineToHtml(state);
   await saveFile(projectId, "index.html", html);
+}
+
+export async function undoTimelineRemote(projectId: string): Promise<{ changed: boolean; timeline?: TimelineProjectState }> {
+  try {
+    const res = await authFetch(`${API_BASE}/api/projects/${projectId}/undo`, { method: "POST" });
+    if (!res.ok) return { changed: false };
+    return await res.json();
+  } catch {
+    return { changed: false };
+  }
+}
+
+export async function redoTimelineRemote(projectId: string): Promise<{ changed: boolean; timeline?: TimelineProjectState }> {
+  try {
+    const res = await authFetch(`${API_BASE}/api/projects/${projectId}/redo`, { method: "POST" });
+    if (!res.ok) return { changed: false };
+    return await res.json();
+  } catch {
+    return { changed: false };
+  }
+}
+
+export async function fetchChatMessagesRemote(projectId: string): Promise<any[]> {
+  try {
+    const res = await authFetch(`${API_BASE}/api/projects/${projectId}`);
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data?.chat_messages) ? data.chat_messages : [];
+  } catch {
+    return [];
+  }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -808,7 +876,7 @@ export async function createSampleMediaAssets(projectId: string): Promise<LocalA
     vCtx.fillRect(0, 0, 1280, 720);
 
     // Grid lines
-    vCtx.strokeStyle = "rgba(52, 211, 153, 0.25)";
+    vCtx.strokeStyle = "rgba(226, 146, 36, 0.25)";
     vCtx.lineWidth = 2;
     for (let x = 0; x < 1280; x += 80) {
       vCtx.beginPath();
@@ -818,7 +886,7 @@ export async function createSampleMediaAssets(projectId: string): Promise<LocalA
     }
 
     // Glow circle
-    vCtx.fillStyle = "rgba(52, 211, 153, 0.4)";
+    vCtx.fillStyle = "rgba(226, 146, 36, 0.4)";
     vCtx.beginPath();
     vCtx.arc(640, 360, 140, 0, Math.PI * 2);
     vCtx.fill();
@@ -827,7 +895,7 @@ export async function createSampleMediaAssets(projectId: string): Promise<LocalA
     vCtx.font = "bold 52px Inter, sans-serif";
     vCtx.textAlign = "center";
     vCtx.fillText("KINO CYBER DRIFT", 640, 350);
-    vCtx.fillStyle = "#34D399";
+    vCtx.fillStyle = "#E29224";
     vCtx.font = "bold 24px monospace";
     vCtx.fillText("SAMPLE MEDIA // 1080P COMPOSITION", 640, 410);
 
@@ -954,7 +1022,7 @@ async function seedStarterProject(): Promise<Project> {
         trackIndex: 0,
         text: "KINO AI Video Director",
         transform: { x: 0, y: 0, width: 85, height: 20, scale: 1, rotation: 0, opacity: 1 },
-        style: { fontSize: 52, color: "#34D399", fontWeight: 800, fontFamily: "Inter, sans-serif", shadow: "0 4px 24px rgba(0,0,0,0.8)" },
+        style: { fontSize: 52, color: "#E29224", fontWeight: 800, fontFamily: "Inter, sans-serif", shadow: "0 4px 24px rgba(0,0,0,0.8)" },
         animation: { in: "pop", out: "fade", duration: 0.4 },
       },
       // Track 0: Amber Serif Captions (3.5s to 7.5s)

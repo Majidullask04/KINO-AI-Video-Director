@@ -89,7 +89,7 @@ export const HyperFramesClipInspector: React.FC<HyperFramesClipInspectorProps> =
           className="p-1 px-2 text-[10.5px] rounded bg-[#1e1e24] border border-[#2a2a2a] text-zinc-300 hover:text-white"
           title="Copy KINO HTML Tag"
         >
-          {copiedSnippet ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+          {copiedSnippet ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
           <span>{copiedSnippet ? "Copied" : "Copy Tag"}</span>
         </button>
       </div>
@@ -98,9 +98,9 @@ export const HyperFramesClipInspector: React.FC<HyperFramesClipInspectorProps> =
       <div className="space-y-1.5">
         <div className="flex items-center justify-between text-[10.5px] font-mono text-zinc-500 uppercase">
           <span>KINO Composition Element</span>
-          <span className="text-emerald-400">Valid Contract</span>
+          <span className="text-success">Valid Contract</span>
         </div>
-        <pre className="p-2.5 rounded bg-[#0a0a0a] border border-[#2a2a2a] text-[10.5px] font-mono text-emerald-400 overflow-x-auto leading-relaxed">
+        <pre className="p-2.5 rounded bg-[#0a0a0a] border border-[#2a2a2a] text-[10.5px] font-mono text-success overflow-x-auto leading-relaxed">
           {htmlSnippet}
         </pre>
       </div>
@@ -112,7 +112,7 @@ export const HyperFramesClipInspector: React.FC<HyperFramesClipInspectorProps> =
           <span className="text-zinc-200 font-semibold block">
             {decision.source_in_sec.toFixed(2)}s → {decision.source_out_sec.toFixed(2)}s
           </span>
-          <span className="text-emerald-400 text-[10px] block">
+          <span className="text-success text-[10px] block">
             Duration: {clipDuration.toFixed(2)}s
           </span>
         </div>
@@ -167,7 +167,7 @@ export const HyperFramesClipInspector: React.FC<HyperFramesClipInspectorProps> =
           <div className="grid grid-cols-2 gap-2">
             <button
               onClick={() => onApplyBlock("beat-freeze-cut", decision.order)}
-              className="text-[10.5px] p-2 rounded bg-[#0a0a0a] border border-[#2a2a2a] hover:border-emerald-500/40 text-zinc-300"
+              className="text-[10.5px] p-2 rounded bg-[#0a0a0a] border border-[#2a2a2a] hover:border-success/40 text-zinc-300"
             >
               + Freeze Cut
             </button>

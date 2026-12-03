@@ -1,5 +1,6 @@
 "use client";
 
+import { authFetch } from "@/lib/auth-fetch";
 import React, { useState, useEffect } from "react";
 import dynamic from "next/dynamic";
 import { SidebarNav, ScreenId } from "@/components/SidebarNav";
@@ -90,7 +91,7 @@ export default function Home() {
     const isOnline = await checkBackendAvailability();
     if (!isOnline) return;
     try {
-      const res = await fetch(`${API_BASE}/api/creator/feedback`);
+      const res = await authFetch(`${API_BASE}/api/creator/feedback`);
       if (res.ok) {
         const data = await res.json();
         setFeedbackSummary(data);
@@ -119,7 +120,7 @@ export default function Home() {
     const isOnline = await checkBackendAvailability();
     if (!isOnline) return;
     try {
-      const res = await fetch(`${API_BASE}/api/creator/preferences`);
+      const res = await authFetch(`${API_BASE}/api/creator/preferences`);
       if (res.ok) {
         const data = await res.json();
         setPreferences(data.preferences || []);
@@ -152,7 +153,7 @@ export default function Home() {
     const isOnline = await checkBackendAvailability();
     if (!isOnline) return;
     try {
-      const res = await fetch(`${API_BASE}/api/projects/${projId}/graph-state`);
+      const res = await authFetch(`${API_BASE}/api/projects/${projId}/graph-state`);
       if (res.ok) {
         const data = await res.json();
         setGraphState(data);
@@ -165,7 +166,7 @@ export default function Home() {
   const handleFetchVersionDiff = async (v1Id: string, v2Id: string) => {
     if (!activeProject || !v1Id || !v2Id) return;
     try {
-      const res = await fetch(
+      const res = await authFetch(
         `${API_BASE}/api/projects/${activeProject.id}/diff?v1=${v1Id}&v2=${v2Id}`
       );
       if (res.ok) {
@@ -181,7 +182,7 @@ export default function Home() {
   const handleSeedDemo = async () => {
     setIsSeeding(true);
     try {
-      const res = await fetch(`${API_BASE}/api/seed-demo`, { method: "POST" });
+      const res = await authFetch(`${API_BASE}/api/seed-demo`, { method: "POST" });
       if (res.ok) {
         const data = await res.json();
         await fetchProjects();
@@ -212,7 +213,7 @@ export default function Home() {
     if (!activeProject) return;
     setIsLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/projects/${activeProject.id}/generate-plan`, {
+      const res = await authFetch(`${API_BASE}/api/projects/${activeProject.id}/generate-plan`, {
         method: "POST",
       });
       if (res.ok) {
@@ -239,7 +240,7 @@ export default function Home() {
     if (!activeProject) return;
     setIsRevising(true);
     try {
-      const res = await fetch(`${API_BASE}/api/projects/${activeProject.id}/revise`, {
+      const res = await authFetch(`${API_BASE}/api/projects/${activeProject.id}/revise`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt }),
@@ -277,7 +278,7 @@ export default function Home() {
   }) => {
     setIsLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/projects`, {
+      const res = await authFetch(`${API_BASE}/api/projects`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(projectData),
@@ -306,7 +307,7 @@ export default function Home() {
       } else {
         formData.append("video_path", urlOrPath);
       }
-      const res = await fetch(
+      const res = await authFetch(
         `${API_BASE}/api/projects/${activeProject.id}/analyze-reference`,
         {
           method: "POST",
@@ -353,7 +354,7 @@ export default function Home() {
       });
 
       setUploadStatusText("Running frame differencing & edge density analysis...");
-      const res = await fetch(`${API_BASE}/api/projects/${targetProject.id}/upload-footage`, {
+      const res = await authFetch(`${API_BASE}/api/projects/${targetProject.id}/upload-footage`, {
         method: "POST",
         body: formData,
       });
@@ -401,7 +402,7 @@ export default function Home() {
     setUploadStatusText("Ingesting sample video pack and synthesizing timeline...");
     try {
       const formData = new FormData();
-      const res = await fetch(`${API_BASE}/api/projects/${targetProject.id}/upload-footage`, {
+      const res = await authFetch(`${API_BASE}/api/projects/${targetProject.id}/upload-footage`, {
         method: "POST",
         body: formData,
       });
@@ -443,7 +444,7 @@ export default function Home() {
     if (!targetProject) return;
     setIsAnalyzingFit(true);
     try {
-      const res = await fetch(`${API_BASE}/api/projects/${targetProject.id}/clips/${clipId}/best-fit`);
+      const res = await authFetch(`${API_BASE}/api/projects/${targetProject.id}/clips/${clipId}/best-fit`);
       if (res.ok) {
         const data: ClipFitAnalysis = await res.json();
         setSelectedClipFitAnalysis(data);
@@ -461,7 +462,7 @@ export default function Home() {
     if (!targetProject) return;
     setIsAssigningClip(true);
     try {
-      const res = await fetch(`${API_BASE}/api/projects/${targetProject.id}/assign-clip`, {
+      const res = await authFetch(`${API_BASE}/api/projects/${targetProject.id}/assign-clip`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -501,7 +502,7 @@ export default function Home() {
     e.preventDefault();
     if (!newPrefRule.trim()) return;
     try {
-      const res = await fetch(`${API_BASE}/api/creator/preferences`, {
+      const res = await authFetch(`${API_BASE}/api/creator/preferences`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -521,7 +522,7 @@ export default function Home() {
 
   const handleDeletePreference = async (prefId: string) => {
     try {
-      const res = await fetch(`${API_BASE}/api/creator/preferences/${prefId}`, {
+      const res = await authFetch(`${API_BASE}/api/creator/preferences/${prefId}`, {
         method: "DELETE",
       });
       if (res.ok) {
@@ -541,7 +542,7 @@ export default function Home() {
     if (!activeProject) return;
     setIsSubmittingFeedback(true);
     try {
-      const res = await fetch(`${API_BASE}/api/projects/${activeProject.id}/feedback`, {
+      const res = await authFetch(`${API_BASE}/api/projects/${activeProject.id}/feedback`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -570,7 +571,7 @@ export default function Home() {
   const handleTriggerTasteLearning = async () => {
     setIsLearningTaste(true);
     try {
-      const res = await fetch(`${API_BASE}/api/creator/learn-taste`, {
+      const res = await authFetch(`${API_BASE}/api/creator/learn-taste`, {
         method: "POST",
       });
       if (res.ok) {
@@ -606,7 +607,7 @@ export default function Home() {
   const handleUpdateProjectTitle = async (newTitle: string) => {
     if (!activeProject) return;
     try {
-      const metaRes = await fetch(`${API_BASE}/api/projects/${activeProject.id}/files/meta.json`);
+      const metaRes = await authFetch(`${API_BASE}/api/projects/${activeProject.id}/files/meta.json`);
       let meta: any = {};
       if (metaRes.ok) {
         const d = await metaRes.json();
@@ -615,7 +616,7 @@ export default function Home() {
         } catch {}
       }
       meta = { ...meta, title: newTitle };
-      await fetch(`${API_BASE}/api/projects/${activeProject.id}/files/meta.json`, {
+      await authFetch(`${API_BASE}/api/projects/${activeProject.id}/files/meta.json`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content: JSON.stringify(meta, null, 2) }),
@@ -628,7 +629,7 @@ export default function Home() {
   };
 
   return (
-    <div className="w-screen h-screen bg-[#0F0F0E] overflow-hidden select-none">
+    <div className="w-screen h-screen bg-[#0A0A0A] overflow-hidden select-none">
       {currentScreen === "landing" ? (
         <HomeDashboardView
           projects={projects}

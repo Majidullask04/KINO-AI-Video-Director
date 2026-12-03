@@ -19,8 +19,8 @@ export const BrandKitsDrawer: React.FC<BrandKitsDrawerProps> = ({
   activeProject,
   onBrandKitSaved,
 }) => {
-  const [primaryColor, setPrimaryColor] = useState<string>("#34D399");
-  const [backgroundColor, setBackgroundColor] = useState<string>("#0F0F0E");
+  const [primaryColor, setPrimaryColor] = useState<string>("#E29224");
+  const [backgroundColor, setBackgroundColor] = useState<string>("#0A0A0A");
   const [surfaceColor, setSurfaceColor] = useState<string>("#181817");
   const [textColor, setTextColor] = useState<string>("#F4F4F2");
   const [fontFamily, setFontFamily] = useState<string>("Inter");
@@ -109,13 +109,13 @@ export const BrandKitsDrawer: React.FC<BrandKitsDrawerProps> = ({
         {/* Header */}
         <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-[#34D399]/15 flex items-center justify-center text-[#34D399]">
+            <div className="w-8 h-8 rounded-xl bg-[#E29224]/15 flex items-center justify-center text-[#E29224]">
               <Palette size={16} />
             </div>
             <div>
               <h2 className="text-sm font-semibold text-[#F4F4F2]">Brand Kit & Tokens</h2>
               <p className="text-[11px] text-[#9E9E98]">
-                Directly configures <code className="text-[#34D399]">frame.md</code> design tokens
+                Directly configures <code className="text-[#E29224]">frame.md</code> design tokens
               </p>
             </div>
           </div>
@@ -189,7 +189,7 @@ export const BrandKitsDrawer: React.FC<BrandKitsDrawerProps> = ({
                   <div className="text-[10px] text-[#9E9E98]">KINO requires ≥ 28px</div>
                 </div>
                 <div className="flex items-center gap-1">
-                  <span className="text-xs font-mono text-[#34D399]">{typeFloor}px</span>
+                  <span className="text-xs font-mono text-[#E29224]">{typeFloor}px</span>
                 </div>
               </div>
             </div>
@@ -216,7 +216,7 @@ export const BrandKitsDrawer: React.FC<BrandKitsDrawerProps> = ({
           </div>
 
           {/* Live Preview Sample */}
-          <div className="border border-white/10 rounded-xl p-4 bg-[#0F0F0E] text-center">
+          <div className="border border-white/10 rounded-xl p-4 bg-[#0A0A0A] text-center">
             <div
               style={{
                 fontFamily: fontFamily,
@@ -257,7 +257,7 @@ export const BrandKitsDrawer: React.FC<BrandKitsDrawerProps> = ({
           <button
             onClick={handleSave}
             disabled={isSaving}
-            className="pill-mint font-medium text-xs px-5 py-2 flex items-center gap-1.5"
+            className="pill-accent font-medium text-xs px-5 py-2 flex items-center gap-1.5"
           >
             {saveSuccess ? (
               <>

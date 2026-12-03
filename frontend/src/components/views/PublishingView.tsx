@@ -120,7 +120,7 @@ export function PublishingView({
             <div style={{ display: "flex", flexDirection: "column", gap: "6px", fontSize: "11px" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                 <span style={{ color: "#8E8E98" }}>Aspect-Ratio Compatibility:</span>
-                <span style={{ color: channel.aspectOk ? "#10B981" : "#F59E0B", fontWeight: 500 }}>
+                <span style={{ color: channel.aspectOk ? "#10B981" : "#E29224", fontWeight: 500 }}>
                   {channel.aspectOk ? "Verified (16:9 Match)" : "Scale / Crop Required"}
                 </span>
               </div>
@@ -156,7 +156,7 @@ export function PublishingView({
             alignItems: "center",
             gap: "10px",
             fontSize: "12px",
-            color: "#34D399",
+            color: "#E29224",
             fontFamily: "ui-monospace, monospace",
           }}
         >

@@ -12,9 +12,9 @@ export function BrandLogo({ compact = false }: { compact?: boolean }) {
         xmlns="http://www.w3.org/2000/svg"
         className="shrink-0"
       >
-        <path d="M2 3L10 8L2 13V3Z" fill="#34D399" />
-        <path d="M22 3L14 8L22 13V3Z" fill="#34D399" />
-        <circle cx="12" cy="8" r="2.2" fill="#34D399" />
+        <path d="M2 3L10 8L2 13V3Z" fill="#E29224" />
+        <path d="M22 3L14 8L22 13V3Z" fill="#E29224" />
+        <circle cx="12" cy="8" r="2.2" fill="#E29224" />
       </svg>
 
       {!compact && (
@@ -30,11 +30,11 @@ export function FrameyMascot({ size = 20 }: { size?: number }) {
   return (
     <div
       style={{ width: `${size}px`, height: `${size}px` }}
-      className="rounded-full bg-[#34D399] flex items-center justify-center shrink-0 shadow-[0_2px_8px_rgba(52,211,153,0.35)]"
+      className="rounded-full bg-[#E29224] flex items-center justify-center shrink-0 shadow-[0_2px_8px_rgba(226,146,36,0.35)]"
     >
       <div className="flex items-center gap-[3px]">
-        <span className="w-[3px] h-[3px] rounded-full bg-[#0F0F0E]" />
-        <span className="w-[3px] h-[3px] rounded-full bg-[#0F0F0E]" />
+        <span className="w-[3px] h-[3px] rounded-full bg-[#0A0A0A]" />
+        <span className="w-[3px] h-[3px] rounded-full bg-[#0A0A0A]" />
       </div>
     </div>
   );

@@ -1,22 +1,10 @@
 import "./globals.css";
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
-
-const inter = Inter({
-  variable: "--font-inter",
-  subsets: ["latin"],
-  display: "swap",
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  variable: "--font-mono",
-  subsets: ["latin"],
-  display: "swap",
-});
+import { AuthGate } from "@/components/AuthGate";
 
 export const metadata: Metadata = {
   title: "KINO — AI Video Director",
-  description: "Local-first AI Video Director powered by deterministic HTML compositions and CLI coding agents.",
+  description: "Local-first AI Video Director powered by deterministic HTML compositions and FFmpeg-Skill.",
 };
 
 export default function RootLayout({
@@ -25,12 +13,17 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html
-      lang="en"
-      className={`${inter.variable} ${jetbrainsMono.variable} h-full antialiased dark`}
-    >
-      <body className="min-h-full flex flex-col bg-[#0F0F0E] text-[#F4F4F2] font-sans antialiased selection:bg-[#34D399]/30 selection:text-white">
-        {children}
+    <html lang="en" className="h-full antialiased dark">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Mona+Sans:wdth,wght@100,400;100,500;100,600;125,300&display=swap"
+          rel="stylesheet"
+        />
+      </head>
+      <body className="min-h-full flex flex-col bg-paper text-ink font-sans antialiased">
+        <AuthGate>{children}</AuthGate>
       </body>
     </html>
   );

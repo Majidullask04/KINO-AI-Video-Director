@@ -1,5 +1,6 @@
 "use client";
 
+import { authFetch } from "@/lib/auth-fetch";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Terminal,
@@ -166,7 +167,7 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
       );
     } else {
       // Fallback to REST execution
-      fetch(`${API_BASE}/api/cli/agent/plan`, {
+      authFetch(`${API_BASE}/api/cli/agent/plan`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -192,7 +193,7 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
       wsRef.current.send(JSON.stringify({ action: "kill" }));
     }
     if (activeProject) {
-      fetch(`${API_BASE}/api/cli/kill`, {
+      authFetch(`${API_BASE}/api/cli/kill`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ project_id: activeProject.id }),
@@ -215,7 +216,7 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
       );
       setIsRunning(false);
     } else {
-      fetch(`${API_BASE}/api/cli/execute`, {
+      authFetch(`${API_BASE}/api/cli/execute`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -234,33 +235,7 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
   };
 
   if (!isOpen) {
-    return (
-      <button
-        onClick={onToggle}
-        style={{
-          position: "fixed",
-          bottom: "16px",
-          right: "24px",
-          zIndex: 50,
-          backgroundColor: "#121215",
-          border: "1px solid #27272A",
-          color: "#10B981",
-          borderRadius: "6px",
-          padding: "7px 16px",
-          fontSize: "11px",
-          fontFamily: "'IBM Plex Mono', monospace",
-          display: "flex",
-          alignItems: "center",
-          gap: "8px",
-          cursor: "pointer",
-          boxShadow: "0 4px 16px rgba(0,0,0,0.6)",
-        }}
-      >
-        <Terminal size={14} />
-        <span>Autonomous Plan & CLI Drawer</span>
-        <ChevronUp size={14} />
-      </button>
-    );
+    return null;
   }
 
   return (
@@ -515,7 +490,7 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
                 {isPassed ? (
                   <CheckCircle2 size={10} color="#10B981" />
                 ) : isCurrent ? (
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
                 ) : (
                   <span className="w-1.5 h-1.5 rounded-full bg-zinc-600" />
                 )}
@@ -552,7 +527,7 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
                 : line.includes("[Error]") || line.includes("[stderr]") || line.includes("❌")
                 ? "#EF4444"
                 : line.includes("⚠️") || line.includes("[Self-Healing Loop]")
-                ? "#F59E0B"
+                ? "#E29224"
                 : "#D4D4D8",
             }}
           >

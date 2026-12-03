@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import { Project } from "@/types";
 import { BrandLogo } from "./BrandLogo";
+import { auth } from "@/lib/firebase";
+import { UserAuthPill } from "./AuthGate";
 
 export type ScreenId =
   | "landing"
@@ -100,7 +102,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
           <button
             type="button"
             onClick={() => onSelectScreen("wizard")}
-            className="text-[10px] text-emerald-400 hover:text-emerald-300 font-medium cursor-pointer"
+            className="text-[10px] text-accent hover:text-accent-hover font-medium cursor-pointer"
             style={{ padding: "0", background: "none", border: "none" }}
           >
             + New
@@ -144,7 +146,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                   <div className="flex items-center gap-2 min-w-0" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                     <Icon
                       className={`w-3.5 h-3.5 shrink-0 ${
-                        isActive ? "text-emerald-400" : "text-zinc-500"
+                        isActive ? "text-accent" : "text-zinc-500"
                       }`}
                       strokeWidth={1.6}
                     />
@@ -162,6 +164,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
 
       {/* 4. Bottom Footer Actions & System Status */}
       <div className="pt-2 border-t border-[#2a2a2a] space-y-2">
+        {auth?.currentUser && <UserAuthPill user={auth.currentUser} />}
         <button
           onClick={() => onSelectScreen("wizard")}
           className="btn-green"
@@ -173,14 +176,14 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         <div className="px-2.5 py-2 rounded bg-[#141414] border border-[#2a2a2a] text-[10px] leading-relaxed text-zinc-400">
           <div className="flex items-center justify-between" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <span className="text-zinc-300 flex items-center gap-1.5" style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
               <span className="font-mono font-medium">KINO</span>
             </span>
-            <span className="text-emerald-400 font-mono text-[9.5px]">Deterministic 30fps</span>
+            <span className="text-success font-mono text-[9.5px]">Deterministic 30fps</span>
           </div>
           <div className="text-zinc-500 font-mono text-[9.5px] mt-1 flex justify-between">
             <span>Local CLI Bridge</span>
-            <span className="text-emerald-400">Node v24 • FFmpeg 7.0</span>
+            <span className="text-success">FFmpeg 9.1 • Firestore</span>
           </div>
         </div>
       </div>

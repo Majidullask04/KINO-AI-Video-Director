@@ -480,27 +480,27 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
   };
 
   return (
-    <div className="bg-[#141414] border border-[#242424] rounded-2xl overflow-hidden flex flex-col h-full select-none shadow-2xl">
+    <div className="bg-[#0A0A0A] border border-rule rounded-sm overflow-hidden flex flex-col h-full select-none shadow-2xl">
       {/* ── 1. Top OpenCut Studio Toolbar (38px height) ── */}
-      <div className="h-[38px] min-h-[38px] px-3 border-b border-[#222220] bg-[#181817] flex items-center justify-between shrink-0">
+      <div className="h-[38px] min-h-[38px] px-3 border-b border-rule bg-[#111110] flex items-center justify-between shrink-0">
         {/* Left: Transport + Edit Tool Palettes */}
         <div className="flex items-center gap-2">
           {/* Play/Pause Button */}
           <button
             onClick={onTogglePlay}
-            className="w-7 h-7 rounded-lg bg-[#222220] hover:bg-[#2c2c28] text-white flex items-center justify-center transition-all border border-white/10 shadow-sm"
+            className="w-7 h-7 rounded-lg bg-paper-3 hover:bg-[#232221] text-white flex items-center justify-center transition-all border border-white/10 shadow-sm"
             title={isPlaying ? "Pause (Space)" : "Play (Space)"}
           >
             {isPlaying ? (
-              <Pause className="w-3.5 h-3.5 text-[#34D399]" />
+              <Pause className="w-3.5 h-3.5 text-[#E29224]" />
             ) : (
               <Play className="w-3.5 h-3.5 text-zinc-200 fill-current ml-0.5" />
             )}
           </button>
 
           {/* SMPTE Timecode Pill */}
-          <div className="font-mono text-xs px-2.5 py-1 rounded-lg bg-[#0F0F0E] border border-white/10 text-zinc-200 flex items-center gap-1.5 shadow-inner">
-            <span className="text-[#34D399] font-bold">{formatSMPTE(currentTime)}</span>
+          <div className="font-mono text-xs px-2.5 py-1 rounded-lg bg-[#0A0A0A] border border-white/10 text-zinc-200 flex items-center gap-1.5 shadow-inner">
+            <span className="text-[#E29224] font-bold">{formatSMPTE(currentTime)}</span>
             <span className="text-zinc-600">/</span>
             <span className="text-zinc-400">{formatSMPTE(duration)}</span>
           </div>
@@ -508,12 +508,12 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
           <div className="w-px h-4 bg-white/10 mx-1" />
 
           {/* Edit Tools: Pointer (V), Razor (C/S), Snap (M), Duplicate, Delete */}
-          <div className="flex items-center bg-[#0F0F0E] p-0.5 rounded-lg border border-white/10 gap-0.5">
+          <div className="flex items-center bg-[#0A0A0A] p-0.5 rounded-lg border border-white/10 gap-0.5">
             <button
               onClick={() => setActiveTool("pointer")}
               className={`p-1.5 rounded-md text-xs transition-colors ${
                 activeTool === "pointer"
-                  ? "bg-[#222220] text-[#34D399] border border-white/10"
+                  ? "bg-paper-3 text-[#E29224] border border-white/10"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
               title="Selection Tool (V)"
@@ -524,7 +524,7 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
               onClick={() => setActiveTool((prev) => (prev === "razor" ? "pointer" : "razor"))}
               className={`p-1.5 rounded-md text-xs transition-colors ${
                 activeTool === "razor"
-                  ? "bg-[#34D399]/20 text-[#34D399] border border-[#34D399]/40"
+                  ? "bg-[#E29224]/20 text-[#E29224] border border-[#E29224]/40"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
               title="Razor Cut Tool (C) — Click any clip to split at cursor"
@@ -533,7 +533,7 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
             </button>
             <button
               onClick={handleSplitAtPlayhead}
-              className="px-2 py-1 rounded-md text-xs text-zinc-300 hover:text-[#34D399] hover:bg-[#222220] transition-colors font-mono text-[10px] font-bold"
+              className="px-2 py-1 rounded-md text-xs text-zinc-300 hover:text-[#E29224] hover:bg-paper-3 transition-colors font-mono text-[10px] font-bold"
               title="Split at Playhead (S key)"
             >
               SPLIT
@@ -569,8 +569,8 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
             onClick={() => setSnapEnabled(!snapEnabled)}
             className={`px-2 py-1 rounded-lg text-xs font-mono flex items-center gap-1 transition-all border ${
               snapEnabled
-                ? "bg-[#34D399]/10 text-[#34D399] border-[#34D399]/30"
-                : "bg-[#0F0F0E] text-zinc-500 border-white/5 hover:text-zinc-300"
+                ? "bg-[#E29224]/10 text-[#E29224] border-[#E29224]/30"
+                : "bg-[#0A0A0A] text-zinc-500 border-white/5 hover:text-zinc-300"
             }`}
             title="Toggle Magnet Snapping (M)"
           >
@@ -582,7 +582,7 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
         {/* Right: Zoom Level + Add Track + Format Info */}
         <div className="flex items-center gap-2">
           {/* Zoom In/Out */}
-          <div className="flex items-center gap-1 bg-[#0F0F0E] px-2 py-0.5 rounded-lg border border-white/10 text-zinc-400">
+          <div className="flex items-center gap-1 bg-[#0A0A0A] px-2 py-0.5 rounded-lg border border-white/10 text-zinc-400">
             <button
               onClick={() => setZoomLevel((z) => Math.max(1, z - 0.5))}
               className="p-1 hover:text-white"
@@ -606,18 +606,18 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
           <div className="relative">
             <button
               onClick={() => setIsAddTrackOpen(!isAddTrackOpen)}
-              className="flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg bg-[#222220] hover:bg-[#2c2c28] text-zinc-200 border border-white/10 transition-colors"
+              className="flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg bg-paper-3 hover:bg-[#232221] text-zinc-200 border border-white/10 transition-colors"
             >
-              <Plus className="w-3 h-3 text-[#34D399]" />
+              <Plus className="w-3 h-3 text-[#E29224]" />
               <span>Track</span>
             </button>
             {isAddTrackOpen && (
-              <div className="absolute right-0 top-full mt-1 w-32 bg-[#1c1c1b] border border-white/15 rounded-xl shadow-2xl py-1 z-50 text-xs">
+              <div className="absolute right-0 top-full mt-1 w-32 bg-[#171716] border border-white/15 rounded-xl shadow-2xl py-1 z-50 text-xs">
                 <button
                   onClick={() => handleAddTrack("video")}
                   className="w-full text-left px-3 py-1.5 hover:bg-white/10 text-zinc-200 flex items-center gap-2"
                 >
-                  <Film className="w-3 h-3 text-emerald-400" />
+                  <Film className="w-3 h-3 text-sky-400" />
                   <span>+ Video Track</span>
                 </button>
                 <button
@@ -631,7 +631,7 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
                   onClick={() => handleAddTrack("audio")}
                   className="w-full text-left px-3 py-1.5 hover:bg-white/10 text-zinc-200 flex items-center gap-2"
                 >
-                  <Music className="w-3 h-3 text-teal-400" />
+                  <Music className="w-3 h-3 text-emerald-400" />
                   <span>+ Audio Track</span>
                 </button>
               </div>
@@ -647,9 +647,9 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
       {/* ── 2. Multitrack Lanes & Ruler Canvas Area ── */}
       <div className="flex-1 flex overflow-hidden relative">
         {/* Left Track Headers Column (148px) */}
-        <div className="w-[148px] shrink-0 bg-[#181817] border-r border-[#222220] flex flex-col z-20">
+        <div className="w-[148px] shrink-0 bg-[#111110] border-r border-rule flex flex-col z-20">
           {/* Ruler Blank Header */}
-          <div className="h-[24px] border-b border-[#222220] flex items-center px-3 text-[9px] font-mono text-zinc-500 uppercase tracking-wider">
+          <div className="h-[24px] border-b border-rule flex items-center px-3 text-[9px] font-mono text-zinc-500 uppercase tracking-wider">
             TRACK LANES
           </div>
 
@@ -663,13 +663,13 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
               return (
                 <div
                   key={track.id || track.index}
-                  className="h-14 border-b border-[#222220] px-3 py-1.5 flex flex-col justify-between bg-[#181817]/80 hover:bg-[#1e1e1d] transition-colors"
+                  className="h-14 border-b border-rule px-3 py-1.5 flex flex-col justify-between bg-[#111110]/80 hover:bg-[#171716] transition-colors"
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5 truncate">
                       {track.kind === "text" && <Sparkles className="w-3 h-3 text-purple-400 shrink-0" />}
-                      {track.kind === "video" && <Film className="w-3 h-3 text-emerald-400 shrink-0" />}
-                      {track.kind === "audio" && <Music className="w-3 h-3 text-teal-400 shrink-0" />}
+                      {track.kind === "video" && <Film className="w-3 h-3 text-sky-400 shrink-0" />}
+                      {track.kind === "audio" && <Music className="w-3 h-3 text-emerald-400 shrink-0" />}
                       <span className="truncate">{track.name}</span>
                     </span>
                   </div>
@@ -723,12 +723,12 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
         <div
           ref={timelineContainerRef}
           style={{ width: `${zoomLevel * 100}%` }}
-          className="flex-1 overflow-x-auto relative bg-[#0e0e0d] flex flex-col justify-between select-none"
+          className="flex-1 overflow-x-auto relative bg-[#0A0A0A] flex flex-col justify-between select-none"
         >
           {/* SMPTE Ruler (24px height) */}
           <div
             ref={rulerRef}
-            className="h-[24px] min-h-[24px] border-b border-[#222220] relative bg-[#141413] cursor-pointer touch-none select-none"
+            className="h-[24px] min-h-[24px] border-b border-rule relative bg-[#0D0D0C] cursor-pointer touch-none select-none"
             onPointerDown={(e) => {
               const target = e.currentTarget;
               target.setPointerCapture(e.pointerId);
@@ -757,7 +757,7 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
                 <span className="font-mono text-[8px] text-zinc-500 mt-0.5">
                   {formatSMPTE(sec).slice(3)}
                 </span>
-                <div className="w-px h-1.5 bg-[#2c2c28] mt-auto" />
+                <div className="w-px h-1.5 bg-rule-2 mt-auto" />
               </div>
             ))}
           </div>
@@ -765,7 +765,7 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
           {/* Playhead Scrubber Needle */}
           <div
             style={{ left: `${progressPercent}%` }}
-            className="absolute top-0 bottom-0 w-[2px] bg-[#34D399] z-30 shadow-[0_0_10px_rgba(52,211,153,0.7)] cursor-ew-resize touch-none select-none"
+            className="absolute top-0 bottom-0 w-[2px] bg-[#E29224] z-30 shadow-[0_0_10px_rgba(226,146,36,0.7)] cursor-ew-resize touch-none select-none"
             onPointerDown={(e) => {
               e.stopPropagation();
               const container = timelineContainerRef.current;
@@ -786,7 +786,7 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
               target.addEventListener("pointerup", onUp);
             }}
           >
-            <div className="w-3.5 h-3.5 bg-[#34D399] -ml-[6px] top-0 rounded-b-md shadow-md hover:scale-125 transition-transform" />
+            <div className="w-3.5 h-3.5 bg-[#E29224] -ml-[6px] top-0 rounded-b-md shadow-md hover:scale-125 transition-transform" />
           </div>
 
           {/* Track Lanes */}
@@ -800,7 +800,7 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
                 <div
                   key={track.id || track.index}
                   data-track-index={track.index}
-                  className="h-14 border-b border-[#222220] p-1.5 relative flex items-center bg-[#111110]/40"
+                  className="h-14 border-b border-rule p-1.5 relative flex items-center bg-[#0D0D0C]/60"
                   onClick={(e) => {
                     const rect = e.currentTarget.getBoundingClientRect();
                     const clickX = e.clientX - rect.left;
@@ -814,15 +814,15 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
                     const isSelected = effectiveSelectedId === clip.id;
 
                     // Color themes by clip type
-                    let themeClass = "bg-[#1f2937]/90 border-blue-500/40 text-blue-200";
+                    let themeClass = "bg-indigo-950/70 border-indigo-500/40 text-indigo-200";
                     if (clip.type === "text") {
                       themeClass = "bg-purple-950/70 border-purple-500/50 text-purple-200";
                     } else if (clip.type === "video") {
-                      themeClass = "bg-emerald-950/70 border-emerald-500/40 text-emerald-200";
+                      themeClass = "bg-sky-950/70 border-sky-500/50 text-sky-200";
                     } else if (clip.type === "audio") {
-                      themeClass = "bg-teal-950/70 border-teal-500/40 text-teal-200";
+                      themeClass = "bg-emerald-950/70 border-emerald-500/40 text-emerald-200";
                     } else if (clip.type === "shape" || clip.type === "sticker") {
-                      themeClass = "bg-amber-950/70 border-amber-500/40 text-amber-200";
+                      themeClass = "bg-rose-950/70 border-rose-500/40 text-rose-200";
                     }
 
                     return (
@@ -861,7 +861,7 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
                           activeTool === "razor" ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing"
                         } ${themeClass} ${
                           isSelected
-                            ? "border-[#34D399] ring-2 ring-[#34D399]/40 shadow-lg shadow-[#34D399]/20 z-10"
+                            ? "border-[#E29224] ring-2 ring-[#E29224]/40 shadow-lg shadow-[#E29224]/20 z-10"
                             : "hover:border-white/30"
                         }`}
                       >
@@ -890,7 +890,7 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
                               <div
                                 key={idx}
                                 style={{ height: `${Math.max(15, peak * 100)}%` }}
-                                className={`w-1 rounded-t-sm shrink-0 ${clip.type === "audio" ? "bg-teal-300" : "bg-emerald-300"}`}
+                                className={`w-1 rounded-t-sm shrink-0 ${clip.type === "audio" ? "bg-emerald-300" : "bg-sky-300"}`}
                               />
                             ))}
                           </div>
@@ -910,7 +910,7 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
                               trackIndex: track.index,
                             });
                           }}
-                          className="absolute left-0 top-0 bottom-0 w-2 hover:w-3 bg-white/20 hover:bg-[#34D399] cursor-ew-resize z-20 transition-all rounded-l"
+                          className="absolute left-0 top-0 bottom-0 w-2 hover:w-3 bg-white/20 hover:bg-[#E29224] cursor-ew-resize z-20 transition-all rounded-l"
                           title="Drag to trim start"
                         />
 
@@ -923,7 +923,7 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
                                 ⧖ {clip.transition.type}
                               </span>
                             )}
-                            <span className="text-[9px] text-[#34D399] font-bold">
+                            <span className="text-[9px] text-[#E29224] font-bold">
                               {clip.duration.toFixed(1)}s
                             </span>
                           </div>
@@ -950,7 +950,7 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
                               trackIndex: track.index,
                             });
                           }}
-                          className="absolute right-0 top-0 bottom-0 w-2 hover:w-3 bg-white/20 hover:bg-[#34D399] cursor-ew-resize z-20 transition-all rounded-r"
+                          className="absolute right-0 top-0 bottom-0 w-2 hover:w-3 bg-white/20 hover:bg-[#E29224] cursor-ew-resize z-20 transition-all rounded-r"
                           title="Drag to trim end"
                         />
                       </div>

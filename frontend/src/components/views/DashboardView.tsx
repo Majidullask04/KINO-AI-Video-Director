@@ -113,8 +113,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 overflow: "hidden",
                 display: "flex",
                 flexDirection: "column",
-                borderColor: isCurrentActive ? "#F59E0B" : "#222228",
-                boxShadow: isCurrentActive ? "0 0 0 1px #F59E0B" : "none",
+                borderColor: isCurrentActive ? "#E29224" : "#222228",
+                boxShadow: isCurrentActive ? "0 0 0 1px #E29224" : "none",
               }}
             >
               {/* Project Card Header Thumbnail */}
@@ -142,7 +142,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     color: "#71717A",
                   }}
                 >
-                  <Film size={26} color={isCurrentActive ? "#F59E0B" : "#3F3F46"} strokeWidth={1.5} />
+                  <Film size={26} color={isCurrentActive ? "#E29224" : "#3F3F46"} strokeWidth={1.5} />
                   <span style={{ fontSize: "11px", color: isCurrentActive ? "#F4F4F6" : "#71717A", fontWeight: 500 }}>
                     {p.title}
                   </span>

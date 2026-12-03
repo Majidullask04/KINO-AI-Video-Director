@@ -22,6 +22,13 @@ from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
 
 from backend.cli.runner import get_augmented_env
 from backend.projects.manager import get_project_dir, generate_project_manifest, probe_media_file
+from backend.db import (
+    upsert_asset,
+    get_asset_by_filename,
+    update_asset_transcript,
+    create_job_row,
+    update_job_row,
+)
 
 logger = logging.getLogger("kino.skills.worker")
 
@@ -173,12 +180,12 @@ def _strip_api_asset_prefix(project_id: str, raw_path: str) -> str:
     return s
 
 
-def resolve_sandboxed_path(project_id: str, rel_or_name: str, must_exist: bool = False) -> Path:
+def resolve_sandboxed_path(project_id: str, rel_or_name: str, must_exist: bool = False, uid: str = "default") -> Path:
     """
-    Resolves a media path strictly inside `projects/<project_id>/`.
+    Resolves a media path strictly inside `projects/<uid>/<project_id>/`.
     Prevents directory traversal or access outside the project workspace.
     """
-    proj_dir = Path(get_project_dir(project_id)).resolve()
+    proj_dir = Path(get_project_dir(project_id, uid=uid)).resolve()
     assets_dir = (proj_dir / "assets").resolve()
     assets_dir.mkdir(parents=True, exist_ok=True)
 
@@ -207,24 +214,24 @@ def _is_path_param(key: str) -> bool:
 
 
 def _default_output_path(input_path: Optional[Path], tool_name: str, assets_dir: Path) -> Path:
-    stem = input_path.stem if input_path else "kino_edit"
     ext = input_path.suffix if (input_path and input_path.suffix) else ".mp4"
     if tool_name in ("audio", "loudness") and ext.lower() in (".mp3", ".wav", ".m4a", ".aac"):
         pass
     elif tool_name == "look":
-        ext = ".png"
+        ext = ".jpg"
     elif tool_name == "report":
         ext = ".html"
-    elif ext.lower() not in (".mp4", ".mov", ".webm", ".mkv", ".wav", ".mp3", ".m4a", ".png", ".gif"):
+    elif ext.lower() not in (".mp4", ".mov", ".webm", ".mkv", ".wav", ".mp3", ".m4a", ".png", ".jpg", ".gif"):
         ext = ".mp4"
-    ts = int(time.time() * 1000) % 100000
-    return assets_dir / f"{stem}_{tool_name}_{ts}{ext}"
+    short_id = uuid.uuid4().hex[:8]
+    return assets_dir / f"out_{tool_name}_{short_id}{ext}"
 
 
 def build_tool_argv(
     project_id: str,
     tool_name: str,
     raw_args: Dict[str, Any],
+    uid: str = "default",
 ) -> Tuple[List[str], Optional[Path]]:
     """
     Validates `tool_name` against `_contract.py` and builds a safe CLI argv list.
@@ -241,7 +248,7 @@ def build_tool_argv(
     props = spec.get("input_schema", {}).get("properties", {})
     role = spec.get("role", "execution")
 
-    proj_dir = Path(get_project_dir(project_id)).resolve()
+    proj_dir = Path(get_project_dir(project_id, uid=uid)).resolve()
     assets_dir = (proj_dir / "assets").resolve()
     assets_dir.mkdir(parents=True, exist_ok=True)
 
@@ -255,7 +262,7 @@ def build_tool_argv(
             continue
         vals = val if isinstance(val, list) else [val]
         for v in vals:
-            p = resolve_sandboxed_path(project_id, str(v), must_exist=True)
+            p = resolve_sandboxed_path(project_id, str(v), must_exist=True, uid=uid)
             if first_input_path is None:
                 first_input_path = p
             positionals.append(str(p))
@@ -263,7 +270,7 @@ def build_tool_argv(
     # Determine expected output path for writing tools
     expected_output: Optional[Path] = None
     if "output" in args and args["output"]:
-        expected_output = resolve_sandboxed_path(project_id, str(args["output"]), must_exist=False)
+        expected_output = resolve_sandboxed_path(project_id, str(args["output"]), must_exist=False, uid=uid)
         args["output"] = str(expected_output)
     elif role in ("execution", "analysis_and_execution") and "output" in props and not args.get("dry_run"):
         # Tools like silence/loudness/fit/cut/caption/audio/export accept -o / --output
@@ -284,9 +291,9 @@ def build_tool_argv(
         if _is_path_param(key):
             must_exist = key != "output"
             if isinstance(val, list):
-                val = [str(resolve_sandboxed_path(project_id, str(v), must_exist=must_exist)) for v in val]
+                val = [str(resolve_sandboxed_path(project_id, str(v), must_exist=must_exist, uid=uid)) for v in val]
             else:
-                val = str(resolve_sandboxed_path(project_id, str(val), must_exist=must_exist))
+                val = str(resolve_sandboxed_path(project_id, str(val), must_exist=must_exist, uid=uid))
 
         flag = exceptions.get(key, "--" + key.replace("_", "-"))
         if val is True:
@@ -383,14 +390,15 @@ def run_single_tool(
     args: Dict[str, Any],
     timeout: int = 300,
     job_id: Optional[str] = None,
+    uid: str = "default",
 ) -> Dict[str, Any]:
     """Executes a single validated `ffmpeg-skill` script synchronously inside the project sandbox."""
     script_path = SCRIPTS_DIR / f"{tool_name}.py"
     if not script_path.is_file():
         raise ValueError(f"Script not found for tool '{tool_name}'")
 
-    argv, expected_output = build_tool_argv(project_id, tool_name, args)
-    proj_dir = Path(get_project_dir(project_id)).resolve()
+    argv, expected_output = build_tool_argv(project_id, tool_name, args, uid=uid)
+    proj_dir = Path(get_project_dir(project_id, uid=uid)).resolve()
     assets_dir = (proj_dir / "assets").resolve()
 
     cmd = [sys.executable, str(script_path), *argv]
@@ -468,6 +476,7 @@ async def run_agentic_pipeline(
     steps: List[Dict[str, Any]],
     source_asset: Optional[str] = None,
     verify_platform: Optional[str] = None,
+    uid: str = "default",
 ) -> AsyncGenerator[Dict[str, Any], None]:
     """
     Enforces the 4-stage `Probe -> Edit -> Check -> Verify` pipeline:
@@ -480,10 +489,19 @@ async def run_agentic_pipeline(
     with _JOBS_LOCK:
         _ACTIVE_JOBS[job_id] = {"proc": None, "cancelled": False}
 
+    try:
+        create_job_row(uid, job_id, project_id, steps)
+    except Exception as e:
+        logger.warning(f"Could not create job row: {e}")
+
     current_asset = source_asset
     last_output_file: Optional[str] = None
     last_output_path: Optional[Path] = None
     intermediate_paths: List[Path] = []
+    visual_tools_used = any(
+        s.get("tool") in {"fit", "crop", "cut", "join", "overlay", "color", "caption"}
+        for s in steps
+    )
 
     yield {
         "event": "pipeline_started",
@@ -507,7 +525,7 @@ async def run_agentic_pipeline(
             }
             try:
                 probe_res = await asyncio.to_thread(
-                    run_single_tool, project_id, "probe", {"inputs": [current_asset]}, 120, job_id
+                    run_single_tool, project_id, "probe", {"inputs": [current_asset]}, 120, job_id, uid
                 )
                 if probe_res.get("cancelled") or _is_job_cancelled(job_id):
                     yield {"event": "pipeline_cancelled", "job_id": job_id, "message": "Job cancelled during probe"}
@@ -558,7 +576,7 @@ async def run_agentic_pipeline(
             }
 
             try:
-                res = await asyncio.to_thread(run_single_tool, project_id, tool_name, step_args, 300, job_id)
+                res = await asyncio.to_thread(run_single_tool, project_id, tool_name, step_args, 300, job_id, uid)
                 if res.get("output_path"):
                     out_p = Path(res["output_path"])
                     intermediate_paths.append(out_p)
@@ -625,6 +643,7 @@ async def run_agentic_pipeline(
                         {"input": last_output_file, "platform": verify_platform},
                         120,
                         job_id,
+                        uid,
                     )
                     yield {
                         "event": "step_complete",
@@ -646,9 +665,9 @@ async def run_agentic_pipeline(
             }
             try:
                 v_res = await asyncio.to_thread(
-                    run_single_tool, project_id, "probe", {"inputs": [last_output_file]}, 120, job_id
+                    run_single_tool, project_id, "probe", {"inputs": [last_output_file]}, 120, job_id, uid
                 )
-                proj_dir = Path(get_project_dir(project_id)).resolve()
+                proj_dir = Path(get_project_dir(project_id, uid=uid)).resolve()
                 out_path = proj_dir / "assets" / last_output_file
                 ff_meta = probe_media_file(str(out_path))
                 verified_telemetry = {
@@ -678,9 +697,73 @@ async def run_agentic_pipeline(
         # Clean intermediate $prev files, keeping only the final verified output
         _cleanup_temp_files(intermediate_paths, keep_path=last_output_path)
 
+        # Auto-generate 3x2 contact sheet via look.py after visual edits
+        contact_sheet_url: Optional[str] = None
+        if last_output_file and visual_tools_used and (verified_telemetry or {}).get("has_video", True):
+            try:
+                look_res = await asyncio.to_thread(
+                    generate_visual_look,
+                    project_id,
+                    last_output_file,
+                    "3x2",
+                    verify_platform if verify_platform in ("reels", "tiktok", "youtube") else None,
+                    f"{Path(last_output_file).stem}_verify.png",
+                    uid,
+                )
+                contact_sheet_url = look_res.get("sheet_url")
+                yield {
+                    "event": "step_complete",
+                    "phase": "verify",
+                    "tool": "look",
+                    "success": True,
+                    "data": {"contact_sheet_url": contact_sheet_url},
+                    "message": f"Generated 3x2 visual verification sheet: {look_res.get('sheet_file')}",
+                }
+            except Exception as e:
+                logger.warning(f"Auto look.py verify warning: {e}")
+
+        # Persist derived output asset to SQLite
+        derived_asset_id: Optional[str] = None
+        if last_output_file and verified_telemetry:
+            try:
+                parent_row = get_asset_by_filename(uid, project_id, source_asset) if source_asset else None
+                derived_asset_id = f"asset_{uuid.uuid4().hex[:10]}"
+                saved_asset = upsert_asset(
+                    uid=uid,
+                    asset_id=derived_asset_id,
+                    project_id=project_id,
+                    filename=last_output_file,
+                    original_name=last_output_file,
+                    media_type="video" if verified_telemetry.get("has_video") else "audio",
+                    duration=float(verified_telemetry.get("duration") or 0.0),
+                    width=int(verified_telemetry.get("width") or 0),
+                    height=int(verified_telemetry.get("height") or 0),
+                    fps=float(verified_telemetry.get("fps") or 30.0),
+                    probe_data=verified_telemetry.get("probe"),
+                    is_derived=True,
+                    parent_asset_id=parent_row["id"] if parent_row else None,
+                    contact_sheet_url=contact_sheet_url,
+                )
+                verified_telemetry["id"] = saved_asset.get("id", derived_asset_id)
+                verified_telemetry["is_derived"] = True
+            except Exception as e:
+                logger.warning(f"Could not persist derived asset to Firestore: {e}")
+
+        try:
+            update_job_row(
+                uid=uid,
+                job_id=job_id,
+                project_id=project_id,
+                status="completed",
+                output_asset_id=derived_asset_id,
+                contact_sheet_url=contact_sheet_url,
+            )
+        except Exception:
+            pass
+
         # Stage 4: Refresh project manifest on disk
         try:
-            await asyncio.to_thread(generate_project_manifest, project_id)
+            await asyncio.to_thread(generate_project_manifest, project_id, False, uid)
         except Exception as e:
             logger.warning(f"Manifest refresh warning: {e}")
 
@@ -690,6 +773,7 @@ async def run_agentic_pipeline(
             "success": True,
             "output_file": last_output_file,
             "output_asset": verified_telemetry,
+            "contact_sheet_url": contact_sheet_url,
             "message": f"Pipeline complete: {last_output_file or 'analysis finished'}",
         }
     finally:
@@ -706,20 +790,26 @@ def transcribe_asset(
     asset_filename: str,
     language: Optional[str] = None,
     force: bool = False,
+    uid: str = "default",
 ) -> Dict[str, Any]:
     """
     Generates timestamped transcript segments + word timings using `ffmpeg-skill`'s
     local ASR bridge (`_common/asr.py`), caching the result as `<stem>.transcript.json`.
     """
-    input_path = resolve_sandboxed_path(project_id, asset_filename, must_exist=True)
+    input_path = resolve_sandboxed_path(project_id, asset_filename, must_exist=True, uid=uid)
     sidecar_path = input_path.parent / f"{input_path.stem}.transcript.json"
 
-    if sidecar_path.is_file() and not force:
-        try:
-            cached = json.loads(sidecar_path.read_text(encoding="utf-8"))
-            return {**cached, "cached": True, "transcript_file": sidecar_path.name}
-        except Exception:
-            pass
+    if not force:
+        db_asset = get_asset_by_filename(uid, project_id, input_path.name)
+        if db_asset and db_asset.get("transcript"):
+            return {**db_asset["transcript"], "cached": True, "transcript_file": sidecar_path.name}
+        if sidecar_path.is_file():
+            try:
+                cached = json.loads(sidecar_path.read_text(encoding="utf-8"))
+                update_asset_transcript(uid, project_id, input_path.name, cached)
+                return {**cached, "cached": True, "transcript_file": sidecar_path.name}
+            except Exception:
+                pass
 
     # Run _common.asr in an isolated subprocess so any sys.exit() in die_* is cleanly captured
     runner_code = """
@@ -787,6 +877,10 @@ finally:
         "created_at": int(time.time() * 1000),
     }
     sidecar_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    try:
+        update_asset_transcript(uid, project_id, input_path.name, payload)
+    except Exception:
+        pass
     return {**payload, "cached": False, "transcript_file": sidecar_path.name}
 
 
@@ -795,12 +889,13 @@ async def run_transcript_cuts_pipeline(
     source_asset: str,
     keep_ranges: Optional[List[Dict[str, float]]] = None,
     delete_segment_ids: Optional[List[str]] = None,
+    uid: str = "default",
 ) -> AsyncGenerator[Dict[str, Any], None]:
     """
     Resolves keep_ranges (either directly or by excluding `delete_segment_ids` from `<stem>.transcript.json`)
     and runs `Probe -> cut.py --segments -> Verify` to produce `<stem>_textcut_<shortid>.mp4`.
     """
-    input_path = resolve_sandboxed_path(project_id, source_asset, must_exist=True)
+    input_path = resolve_sandboxed_path(project_id, source_asset, must_exist=True, uid=uid)
     ranges = list(keep_ranges or [])
 
     if not ranges and delete_segment_ids:
@@ -853,6 +948,7 @@ async def run_transcript_cuts_pipeline(
         project_id=project_id,
         steps=steps,
         source_asset=input_path.name,
+        uid=uid,
     ):
         yield evt
 
@@ -866,10 +962,12 @@ def generate_visual_look(
     asset_filename: str,
     tiles: str = "3x2",
     safe: Optional[str] = None,
+    output_filename: Optional[str] = None,
+    uid: str = "default",
 ) -> Dict[str, Any]:
     """Generates a PNG contact sheet via `look.py` for visual inspection of edits."""
-    input_path = resolve_sandboxed_path(project_id, asset_filename, must_exist=True)
-    sheet_name = f"{input_path.stem}_look.png"
+    input_path = resolve_sandboxed_path(project_id, asset_filename, must_exist=True, uid=uid)
+    sheet_name = output_filename or f"{input_path.stem}_verify.png"
     args: Dict[str, Any] = {
         "input": input_path.name,
         "tiles": tiles,
@@ -880,7 +978,7 @@ def generate_visual_look(
     if safe:
         args["safe"] = safe
 
-    res = run_single_tool(project_id, "look", args, timeout=120)
+    res = run_single_tool(project_id, "look", args, timeout=120, uid=uid)
     if not res["success"]:
         raise RuntimeError(res["stderr"] or "look.py failed to generate contact sheet")
 

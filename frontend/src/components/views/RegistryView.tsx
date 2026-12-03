@@ -1,5 +1,6 @@
 "use client";
 
+import { authFetch } from "@/lib/auth-fetch";
 import React, { useState, useEffect } from "react";
 import {
   Box,
@@ -37,7 +38,7 @@ export const RegistryView: React.FC<RegistryViewProps> = ({
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/hyperframes/registry/blocks`)
+    authFetch(`${API_BASE}/api/hyperframes/registry/blocks`)
       .then((res) => res.json())
       .then((data) => {
         if (data && data.blocks) {
@@ -75,7 +76,7 @@ export const RegistryView: React.FC<RegistryViewProps> = ({
     setIsApplying(true);
     setStatusNotice(null);
     try {
-      const res = await fetch(`${API_BASE}/api/hyperframes/projects/${activeProject.id}/apply-block`, {
+      const res = await authFetch(`${API_BASE}/api/hyperframes/projects/${activeProject.id}/apply-block`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -193,7 +194,7 @@ export const RegistryView: React.FC<RegistryViewProps> = ({
                     <span className="font-mono text-[10px] text-zinc-500 uppercase">
                       {b.category}
                     </span>
-                    <span className="font-mono text-[10px] text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
+                    <span className="font-mono text-[10px] text-accent bg-accent/10 px-1.5 py-0.5 rounded border border-accent/25">
                       {b.default_duration}s
                     </span>
                   </div>
@@ -274,7 +275,7 @@ export const RegistryView: React.FC<RegistryViewProps> = ({
                     </div>
                     <div className="flex justify-between" style={{ display: "flex", justifyContent: "space-between" }}>
                       <span className="text-zinc-500">Default Duration:</span>
-                      <span className="font-mono text-emerald-400">{selectedBlock.default_duration}s</span>
+                      <span className="font-mono text-accent">{selectedBlock.default_duration}s</span>
                     </div>
                     <div className="flex justify-between" style={{ display: "flex", justifyContent: "space-between" }}>
                       <span className="text-zinc-500">CLI Scaffold:</span>
@@ -310,7 +311,7 @@ export const RegistryView: React.FC<RegistryViewProps> = ({
                     </div>
 
                     {statusNotice && (
-                      <div className="p-2.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400 font-mono">
+                      <div className="p-2.5 rounded bg-success/10 border border-success/25 text-xs text-success font-mono">
                         {statusNotice}
                       </div>
                     )}
@@ -345,7 +346,7 @@ export const RegistryView: React.FC<RegistryViewProps> = ({
                   <div className="text-[10px] font-mono text-zinc-500 uppercase">
                     SEEKABLE GSAP TIMELINE SCRIPT
                   </div>
-                  <pre className="p-3 rounded bg-[#0a0a0a] border border-[#2a2a2a] text-[11px] font-mono text-emerald-400 overflow-x-auto max-h-80 leading-relaxed">
+                  <pre className="p-3 rounded bg-[#0a0a0a] border border-[#2a2a2a] text-[11px] font-mono text-success overflow-x-auto max-h-80 leading-relaxed">
                     {selectedBlock.gsap_tween}
                   </pre>
                 </div>

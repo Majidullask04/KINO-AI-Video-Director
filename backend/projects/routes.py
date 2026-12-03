@@ -4,13 +4,32 @@ Directly creates, inspects, and modifies project folders on disk.
 """
 
 import os
+import re
+import uuid
 import json
 import logging
 import tempfile
 from typing import Dict, Any, List, Optional
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Body, Request
+from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Body, Request, Depends
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
+
+from backend.db import (
+    get_current_user,
+    get_current_user_media,
+    upsert_project,
+    get_project_row,
+    list_project_rows,
+    delete_project_row,
+    save_timeline_with_revision,
+    undo_project_timeline,
+    redo_project_timeline,
+    get_revision_counts,
+    upsert_asset,
+    list_project_assets,
+    delete_asset_row,
+    list_chat_messages,
+)
 
 from backend.projects.manager import (
     list_projects,
@@ -52,27 +71,53 @@ class ClipTimingUpdateRequest(BaseModel):
     track_index: Optional[int] = None
 
 @router.get("")
-def get_all_projects():
-    """Returns all HyperFrames projects found on disk."""
-    projs = list_projects()
+def get_all_projects(uid: str = Depends(get_current_user)):
+    """Returns all HyperFrames projects for the authenticated user (Firestore + disk)."""
+    projs = list_projects(uid=uid)
+    try:
+        fs_rows = list_project_rows(uid)
+        fs_by_id = {r["id"]: r for r in fs_rows if r.get("id")}
+        disk_ids = {p.get("id") for p in projs}
+        for pid, row in fs_by_id.items():
+            if pid not in disk_ids:
+                projs.append({
+                    "id": pid,
+                    "title": row.get("title") or row.get("name") or pid,
+                    "aspect_ratio": row.get("aspect_ratio", "16:9"),
+                    "target_duration": row.get("duration", 12.0),
+                    "created_at": int((row.get("created_at") or 0) * 1000),
+                })
+    except Exception:
+        pass
     if not projs:
-        # Auto-seed a clean default project
         meta = create_project(
             project_id="my-video-production",
             title="My Video Production",
             duration=12.0,
             aspect_ratio="16:9",
             category="Creative Production",
-            mood="dynamic"
+            mood="dynamic",
+            uid=uid,
         )
+        try:
+            upsert_project(
+                uid=uid,
+                project_id="my-video-production",
+                name="My Video Production",
+                aspect_ratio="16:9",
+                fps=30,
+                width=1920,
+                height=1080,
+            )
+        except Exception:
+            pass
         projs = [meta]
     return {"projects": projs}
 
 @router.post("")
-def create_new_project(req: ProjectCreateRequest):
+def create_new_project(req: ProjectCreateRequest, uid: str = Depends(get_current_user)):
     """Creates a new project folder with standard HyperFrames control documents."""
     proj_id = req.title.lower().replace(" ", "-").replace("/", "-")
-    # Clean non-alphanumeric chars
     proj_id = "".join(c for c in proj_id if c.isalnum() or c == "-")
     if not proj_id:
         proj_id = f"proj-{int(os.times().elapsed * 1000)}"
@@ -83,23 +128,80 @@ def create_new_project(req: ProjectCreateRequest):
         duration=req.target_duration,
         aspect_ratio=req.aspect_ratio,
         category=req.category,
-        mood=req.mood
+        mood=req.mood,
+        uid=uid,
     )
-    return {"message": "Project created on disk", "project": meta}
+    upsert_project(
+        uid=uid,
+        project_id=proj_id,
+        name=req.title,
+        aspect_ratio=req.aspect_ratio,
+        fps=int(meta.get("fps", 30)),
+        width=int(meta.get("width", 1920)),
+        height=int(meta.get("height", 1080)),
+    )
+    return {"message": "Project created on disk and persisted to Firestore", "project": meta}
 
 @router.get("/{project_id}")
-def get_project_details(project_id: str):
-    """Retrieves project metadata and parsed decisions from index.html."""
-    proj = get_project(project_id)
-    if not proj:
+def get_project_details(project_id: str, uid: str = Depends(get_current_user)):
+    """Retrieves full persistent project state from Firestore + filesystem manifest."""
+    proj = get_project(project_id, uid=uid)
+    db_row = get_project_row(uid, project_id)
+    if not proj and not db_row:
         raise HTTPException(status_code=404, detail=f"Project '{project_id}' not found")
+    if not proj and db_row:
+        proj = {
+            "id": project_id,
+            "title": db_row.get("title") or db_row.get("name") or project_id,
+            "aspect_ratio": db_row.get("aspect_ratio", "16:9"),
+            "fps": db_row.get("fps", 30),
+            "width": db_row.get("width", 1920),
+            "height": db_row.get("height", 1080),
+            "assets": [],
+        }
 
+    if not db_row:
+        db_row = upsert_project(
+            uid=uid,
+            project_id=project_id,
+            name=proj.get("title", project_id),
+            aspect_ratio=proj.get("aspect_ratio", "16:9"),
+            fps=int(proj.get("fps", 30)),
+            width=int(proj.get("width", 1920)),
+            height=int(proj.get("height", 1080)),
+        )
+
+    db_assets = list_project_assets(uid, project_id)
+    disk_assets = proj.get("assets", [])
+    merged_assets = []
+    seen = set()
+    for a in db_assets:
+        merged_assets.append(a)
+        seen.add(a["filename"])
+    for da in disk_assets:
+        fn = da.get("filename")
+        if fn and fn not in seen:
+            merged_assets.append(da)
+            seen.add(fn)
+
+    rev_counts = get_revision_counts(uid, project_id)
+    chat_msgs = list_chat_messages(uid, project_id)
     decisions = get_project_decisions(project_id)
+    timeline_val = db_row.get("timeline")
+    if timeline_val is None and db_row.get("timeline_json"):
+        try:
+            timeline_val = json.loads(db_row["timeline_json"])
+        except Exception:
+            timeline_val = None
     return {
         "project": proj,
+        "timeline": timeline_val,
+        "assets": merged_assets,
+        "chat_messages": chat_msgs,
+        **rev_counts,
         "decisions": decisions,
         "versions": [{"id": "v1", "version_num": 1, "prompt_summary": "Active on Disk", "created_at": proj.get("created_at", 0)}],
-        "source_assets": proj.get("assets", []),
+        "source_assets": merged_assets,
         "reference_beats": [
             {"id": f"b_{d['order']}", "beat_index": d['order'], "role": d['narrative_beat'], "target_duration": d['duration']}
             for d in decisions
@@ -107,25 +209,25 @@ def get_project_details(project_id: str):
     }
 
 @router.get("/{project_id}/files/{filename}")
-def get_file_content(project_id: str, filename: str):
+def get_file_content(project_id: str, filename: str, uid: str = Depends(get_current_user)):
     """Reads a control file from the project directory."""
-    content = read_file(project_id, filename)
+    content = read_file(project_id, filename, uid=uid)
     if content is None:
         raise HTTPException(status_code=404, detail=f"File '{filename}' not found in project '{project_id}'")
     return {"project_id": project_id, "filename": filename, "content": content}
 
 @router.put("/{project_id}/files/{filename}")
-def update_file_content(project_id: str, filename: str, req: FileUpdateRequest):
+def update_file_content(project_id: str, filename: str, req: FileUpdateRequest, uid: str = Depends(get_current_user)):
     """Updates a control file on disk (STORYBOARD.md, frame.md, index.html, etc.)."""
-    ok = write_file(project_id, filename, req.content)
+    ok = write_file(project_id, filename, req.content, uid=uid)
     if not ok:
         raise HTTPException(status_code=500, detail=f"Failed to write '{filename}' to disk")
     return {"message": f"Successfully updated '{filename}'", "project_id": project_id, "filename": filename}
 
 @router.api_route("/{project_id}/assets/{filename}", methods=["GET", "HEAD"])
-def serve_project_asset(project_id: str, filename: str):
+def serve_project_asset(project_id: str, filename: str, uid: str = Depends(get_current_user_media)):
     """Streams a binary media asset from the project's assets/ directory or root."""
-    proj_dir = get_project_dir(project_id)
+    proj_dir = get_project_dir(project_id, uid=uid)
     base = os.path.basename(filename)
     asset_path = os.path.join(proj_dir, "assets", base)
     if not os.path.exists(asset_path):
@@ -142,10 +244,11 @@ def serve_project_asset(project_id: str, filename: str):
 async def upload_project_footage(
     project_id: str,
     files: Optional[List[UploadFile]] = File(default=None),
-    file: Optional[UploadFile] = File(default=None)
+    file: Optional[UploadFile] = File(default=None),
+    uid: str = Depends(get_current_user),
 ):
     """Uploads raw video/audio/image assets, analyzes them with MediaAnalyzer, and updates assets list."""
-    proj_dir = get_project_dir(project_id)
+    proj_dir = get_project_dir(project_id, uid=uid)
     uploaded = []
 
     # Collect files from 'files' (list) or 'file' (single)
@@ -158,11 +261,23 @@ async def upload_project_footage(
         input_files.append(file)
 
     if input_files:
+        from backend.skills.worker import run_single_tool
         assets_dir = os.path.join(proj_dir, "assets")
         os.makedirs(assets_dir, exist_ok=True)
+        # Ensure project row exists in Firestore before inserting assets
+        if not get_project_row(uid, project_id):
+            upsert_project(uid=uid, project_id=project_id, name=project_id.replace("-", " ").title())
+
         for f in input_files:
+            orig_name = os.path.basename(f.filename or "upload.mp4")
+            safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", orig_name)
+            if not safe_name.startswith(("raw_", "out_")):
+                stored_name = f"raw_{uuid.uuid4().hex[:8]}_{safe_name}"
+            else:
+                stored_name = safe_name
+
             # Stream the upload to disk in chunks instead of buffering whole videos in RAM.
-            fd, tmp_path = tempfile.mkstemp(dir=assets_dir, suffix=os.path.splitext(f.filename)[1])
+            fd, tmp_path = tempfile.mkstemp(dir=assets_dir, suffix=os.path.splitext(stored_name)[1])
             try:
                 with os.fdopen(fd, "wb") as out:
                     while True:
@@ -170,18 +285,56 @@ async def upload_project_footage(
                         if not chunk:
                             break
                         out.write(chunk)
-                saved_path = save_asset_path(project_id, f.filename, tmp_path, update_manifest=False)
+                saved_path = save_asset_path(project_id, stored_name, tmp_path, update_manifest=False, uid=uid)
             finally:
                 if os.path.exists(tmp_path):
                     os.unlink(tmp_path)
+
+            probe_data = None
+            try:
+                p_res = run_single_tool(project_id, "probe", {"inputs": [stored_name]}, timeout=30, uid=uid)
+                if p_res.get("success") and p_res.get("data"):
+                    probe_data = p_res["data"]
+            except Exception as e:
+                logger.warning(f"probe.py failed for {stored_name}: {e}")
+
             meta = {}
             try:
                 meta = analyzer.inspect_file(saved_path)
             except Exception as e:
-                logger.warning(f"Could not inspect {f.filename}: {e}")
+                logger.warning(f"Could not inspect {stored_name}: {e}")
+
+            dur = float((probe_data or {}).get("duration") or meta.get("duration") or 4.0)
+            v_info = (probe_data or {}).get("video") or {}
+            w = int(v_info.get("width") or meta.get("width") or 0)
+            h = int(v_info.get("height") or meta.get("height") or 0)
+            fps = float(v_info.get("fps") or meta.get("fps") or 30.0)
+            ext_lower = os.path.splitext(stored_name)[1].lower()
+            if ext_lower in (".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"):
+                media_type = "audio"
+            elif ext_lower in (".png", ".jpg", ".jpeg", ".webp"):
+                media_type = "image"
+            else:
+                media_type = "video"
+
+            asset_id = f"asset_{uuid.uuid4().hex[:10]}"
+            upsert_asset(
+                uid=uid,
+                asset_id=asset_id,
+                project_id=project_id,
+                filename=stored_name,
+                original_name=orig_name,
+                media_type=media_type,
+                duration=dur,
+                width=w,
+                height=h,
+                fps=fps,
+                probe_data=probe_data,
+                is_derived=False,
+            )
 
             shot_type = "BROLL"
-            f_lower = f.filename.lower()
+            f_lower = stored_name.lower()
             if "hook" in f_lower or "head" in f_lower:
                 shot_type = "TALKING_HEAD"
             elif "code" in f_lower or "problem" in f_lower:
@@ -189,13 +342,20 @@ async def upload_project_footage(
             elif "product" in f_lower or "solution" in f_lower or "demo" in f_lower:
                 shot_type = "PRODUCT_SHOT"
 
-            dur = meta.get("duration", 4.0) if meta else 4.0
             uploaded.append({
-                "clip_id": f"clip_{os.path.splitext(f.filename)[0]}",
-                "filename": f.filename,
+                "id": asset_id,
+                "clip_id": f"clip_{os.path.splitext(stored_name)[0]}",
+                "filename": stored_name,
+                "original_name": orig_name,
                 "filepath": saved_path,
-                "url": f"/api/projects/{project_id}/assets/{f.filename}",
-                "video_url": f"/api/projects/{project_id}/assets/{f.filename}",
+                "url": f"/api/projects/{project_id}/assets/{stored_name}",
+                "video_url": f"/api/projects/{project_id}/assets/{stored_name}",
+                "duration": dur,
+                "width": w,
+                "height": h,
+                "fps": fps,
+                "has_video": media_type in ("video", "image"),
+                "has_audio": media_type == "audio" or bool((probe_data or {}).get("audio")),
                 "in_sec": 0.0,
                 "out_sec": dur,
                 "clip_duration": dur,
@@ -204,12 +364,13 @@ async def upload_project_footage(
                 "motion_score": 0.35,
                 "edge_density": 0.08,
                 "tags": [shot_type, "UPLOADED", "READY"],
-                "visual_summary": f"Uploaded clip: {f.filename} ({dur:.1f}s)",
+                "visual_summary": f"Uploaded clip: {orig_name} ({dur:.1f}s)",
+                "probe": probe_data,
                 "meta": meta
             })
 
         # Rebuild the manifest once for the whole batch instead of once per file.
-        generate_project_manifest(project_id, force=True)
+        generate_project_manifest(project_id, force=True, uid=uid)
 
         # Dynamically compose timeline index.html using the newly uploaded video clips
         video_files = [f for f in uploaded if f.get("filename", "").lower().endswith((".mp4", ".mov", ".webm", ".m4v"))]
@@ -272,7 +433,7 @@ async def upload_project_footage(
     }
 
 @router.post("/{project_id}/clips/update-timing")
-def update_clip_timing(project_id: str, req: ClipTimingUpdateRequest):
+def update_clip_timing(project_id: str, req: ClipTimingUpdateRequest, uid: str = Depends(get_current_user)):
     """Updates data-start and data-duration in index.html for a clip."""
     ok = update_clip_timing_in_html(
         project_id=project_id,
@@ -289,14 +450,15 @@ def update_clip_timing(project_id: str, req: ClipTimingUpdateRequest):
 async def analyze_reference_video(
     project_id: str,
     file: Optional[UploadFile] = File(None),
-    threshold: float = Form(27.0)
+    threshold: float = Form(27.0),
+    uid: str = Depends(get_current_user),
 ):
     """Analyzes a reference video with PySceneDetect and returns timing cut markers."""
     if not file:
         raise HTTPException(status_code=400, detail="Reference video file required")
     content = await file.read()
     ref_filename = f"ref_{file.filename}"
-    saved_path = save_asset(project_id, ref_filename, content)
+    saved_path = save_asset(project_id, ref_filename, content, uid=uid)
 
     cuts = analyzer.detect_scene_cuts(saved_path, threshold=threshold)
     meta = analyzer.inspect_file(saved_path)
@@ -308,7 +470,7 @@ async def analyze_reference_video(
     }
 
 @router.get("/{project_id}/graph-state")
-def get_graph_state(project_id: str):
+def get_graph_state(project_id: str, uid: str = Depends(get_current_user)):
     """Returns timeline node topology state for inspector."""
     decisions = get_project_decisions(project_id)
     nodes = [{"id": f"node_{d.get('clip_id', 'clip')}", "label": d.get("narrative_beat", "BEAT")} for d in decisions]
@@ -333,7 +495,7 @@ def get_graph_state(project_id: str):
     }
 
 @router.get("/{project_id}/diff")
-def get_version_diff(project_id: str, v1: Optional[str] = "v1", v2: Optional[str] = "v1"):
+def get_version_diff(project_id: str, v1: Optional[str] = "v1", v2: Optional[str] = "v1", uid: str = Depends(get_current_user)):
     """Returns version comparison diff items."""
     decisions = get_project_decisions(project_id)
     diff_items = []
@@ -355,9 +517,9 @@ def get_version_diff(project_id: str, v1: Optional[str] = "v1", v2: Optional[str
     return {"beat_diffs": diff_items, "version_a": v1, "version_b": v2}
 
 @router.post("/{project_id}/generate-plan")
-def generate_project_plan(project_id: str):
+def generate_project_plan(project_id: str, uid: str = Depends(get_current_user)):
     """Compiles timeline plan from project composition."""
-    proj_dir = get_project_dir(project_id)
+    proj_dir = get_project_dir(project_id, uid=uid)
     decisions = get_project_decisions(project_id)
     return {
         "message": "Plan compiled from composition",
@@ -370,12 +532,12 @@ def generate_project_plan(project_id: str):
     }
 
 @router.post("/{project_id}/revise")
-def revise_project_plan(project_id: str, body: Dict[str, Any] = Body(...)):
+def revise_project_plan(project_id: str, body: Dict[str, Any] = Body(...), uid: str = Depends(get_current_user)):
     """Applies a conversational revision to the project storytelling/timing."""
     prompt = body.get("prompt", "")
     decisions = get_project_decisions(project_id)
-    read_handoff = read_file(project_id, "HANDOFF.md") or ""
-    write_file(project_id, "HANDOFF.md", read_handoff + f"\n- Revision: {prompt} (Applied to timeline)")
+    read_handoff = read_file(project_id, "HANDOFF.md", uid=uid) or ""
+    write_file(project_id, "HANDOFF.md", read_handoff + f"\n- Revision: {prompt} (Applied to timeline)", uid=uid)
     return {
         "message": f"Applied revision: {prompt}",
         "revision": {
@@ -387,7 +549,7 @@ def revise_project_plan(project_id: str, body: Dict[str, Any] = Body(...)):
     }
 
 @router.get("/{project_id}/clips/{clip_id}/best-fit")
-def get_clip_best_fit(project_id: str, clip_id: str):
+def get_clip_best_fit(project_id: str, clip_id: str, uid: str = Depends(get_current_user)):
     """Analyzes clip beat fit against project story beats."""
     role = "HOOK"
     if "problem" in clip_id.lower():
@@ -438,7 +600,7 @@ def get_clip_best_fit(project_id: str, clip_id: str):
     }
 
 @router.post("/{project_id}/assign-clip")
-def assign_clip_to_beat(project_id: str, body: Dict[str, Any] = Body(...)):
+def assign_clip_to_beat(project_id: str, body: Dict[str, Any] = Body(...), uid: str = Depends(get_current_user)):
     """Assigns clip to story beat and returns updated version decisions."""
     clip_id = body.get("clip_id", "")
     beat_index = body.get("beat_index", 1)
@@ -451,7 +613,7 @@ def assign_clip_to_beat(project_id: str, body: Dict[str, Any] = Body(...)):
     }
 
 @router.post("/{project_id}/feedback")
-def submit_feedback(project_id: str, body: Dict[str, Any] = Body(...)):
+def submit_feedback(project_id: str, body: Dict[str, Any] = Body(...), uid: str = Depends(get_current_user)):
     """Records creator feedback on a decision."""
     action = body.get("action", "keep")
     reason = body.get("reason", "")
@@ -465,9 +627,9 @@ def submit_feedback(project_id: str, body: Dict[str, Any] = Body(...)):
 # ----------------------------------------------------------------------
 
 @router.get("/{project_id}/manifest")
-def get_media_manifest(project_id: str):
+def get_media_manifest(project_id: str, uid: str = Depends(get_current_user)):
     """Returns the ffprobe-generated media manifest for assets."""
-    proj_dir = get_project_dir(project_id)
+    proj_dir = get_project_dir(project_id, uid=uid)
     manifest_file = os.path.join(proj_dir, "assets", "manifest.json")
     if os.path.exists(manifest_file):
         try:
@@ -475,13 +637,13 @@ def get_media_manifest(project_id: str):
                 return json.load(f)
         except Exception:
             pass
-    assets = generate_project_manifest(project_id)
+    assets = generate_project_manifest(project_id, uid=uid)
     return {"project_id": project_id, "total_assets": len(assets), "assets": assets}
 
 @router.post("/{project_id}/manifest/refresh")
-def refresh_media_manifest(project_id: str):
-    """Re-runs ffprobe telemetry on all assets in projects/<id>/assets/."""
-    assets = generate_project_manifest(project_id)
+def refresh_media_manifest(project_id: str, uid: str = Depends(get_current_user)):
+    """Re-runs ffprobe telemetry on all assets in projects/<uid>/<id>/assets/."""
+    assets = generate_project_manifest(project_id, uid=uid)
     return {"message": "Manifest refreshed via ffprobe", "total_assets": len(assets), "assets": assets}
 
 # ----------------------------------------------------------------------
@@ -489,55 +651,93 @@ def refresh_media_manifest(project_id: str):
 # ----------------------------------------------------------------------
 
 @router.get("/{project_id}/checkpoints")
-def list_checkpoints(project_id: str):
+def list_checkpoints(project_id: str, uid: str = Depends(get_current_user)):
     """Returns commit history of the project workspace."""
-    history = get_project_git_history(project_id)
+    history = get_project_git_history(project_id, uid=uid)
     return {"project_id": project_id, "checkpoints": history}
 
 @router.get("/{project_id}/checkpoints/{commit_hash}/diff")
-def get_checkpoint_diff(project_id: str, commit_hash: str):
+def get_checkpoint_diff(project_id: str, commit_hash: str, uid: str = Depends(get_current_user)):
     """Returns git show diff for a specific checkpoint."""
-    diff_output = get_commit_diff(project_id, commit_hash)
+    diff_output = get_commit_diff(project_id, commit_hash, uid=uid)
     return {"project_id": project_id, "commit_hash": commit_hash, "diff": diff_output}
 
 @router.post("/{project_id}/checkpoints/{commit_hash}/revert")
-def revert_checkpoint(project_id: str, commit_hash: str):
+def revert_checkpoint(project_id: str, commit_hash: str, uid: str = Depends(get_current_user)):
     """Restores the workspace files to a previous checkpoint commit."""
-    ok = revert_to_checkpoint(project_id, commit_hash)
+    ok = revert_to_checkpoint(project_id, commit_hash, uid=uid)
     if not ok:
         raise HTTPException(status_code=500, detail="Failed to revert workspace to checkpoint")
     return {"message": f"Restored workspace to checkpoint {commit_hash[:7]}", "commit_hash": commit_hash}
 
 @router.post("/{project_id}/checkpoints")
-def create_checkpoint(project_id: str, body: Dict[str, Any] = Body(...)):
+def create_checkpoint(project_id: str, body: Dict[str, Any] = Body(...), uid: str = Depends(get_current_user)):
     """Manually creates a git checkpoint commit."""
     msg = body.get("message", "manual checkpoint")
-    commit = create_git_checkpoint(project_id, f"checkpoint(user): {msg}")
+    commit = create_git_checkpoint(project_id, f"checkpoint(user): {msg}", uid=uid)
     return {"message": "Checkpoint created", "commit_hash": commit}
 
 @router.delete("/{project_id}")
-def delete_project(project_id: str):
-    """Removes a project directory from disk. Permanent — use with caution."""
+def delete_project(project_id: str, uid: str = Depends(get_current_user)):
+    """Removes a project directory from disk and Firestore. Permanent — use with caution."""
     import shutil
-    proj_dir = get_project_dir(project_id)
-    if not os.path.isdir(proj_dir):
-        raise HTTPException(status_code=404, detail=f"Project '{project_id}' not found")
-    shutil.rmtree(proj_dir, ignore_errors=True)
-    return {"message": f"Project '{project_id}' deleted from disk", "project_id": project_id}
+    proj_dir = get_project_dir(project_id, uid=uid)
+    if os.path.isdir(proj_dir):
+        shutil.rmtree(proj_dir, ignore_errors=True)
+    delete_project_row(uid, project_id)
+    return {"message": f"Project '{project_id}' deleted", "project_id": project_id}
+
+@router.delete("/{project_id}/assets/{filename}")
+def delete_project_asset(project_id: str, filename: str, uid: str = Depends(get_current_user)):
+    """Deletes an asset from disk and Firestore."""
+    proj_dir = get_project_dir(project_id, uid=uid)
+    safe = os.path.basename(filename)
+    target = os.path.join(proj_dir, "assets", safe)
+    if os.path.exists(target):
+        os.remove(target)
+    delete_asset_row(uid, project_id, safe)
+    generate_project_manifest(project_id, force=True, uid=uid)
+    return {"message": f"Asset '{safe}' deleted", "filename": safe}
+
+@router.put("/{project_id}/timeline")
+def put_project_timeline(project_id: str, body: Dict[str, Any] = Body(...), uid: str = Depends(get_current_user)):
+    """Saves timeline state to Firestore and pushes a revisions checkpoint."""
+    timeline = body.get("timeline") if "timeline" in body and isinstance(body["timeline"], dict) else body
+    label = body.get("label", "Timeline edit") if "timeline" in body else "Timeline edit"
+    record_rev = bool(body.get("record_revision", True)) if "timeline" in body else True
+    row = save_timeline_with_revision(uid, project_id, timeline, label=label, record_revision=record_rev)
+    counts = get_revision_counts(uid, project_id)
+    return {"message": "Timeline saved", "timeline": row.get("timeline"), **counts}
+
+@router.post("/{project_id}/undo")
+def undo_timeline_endpoint(project_id: str, uid: str = Depends(get_current_user)):
+    """Steps back one revision in Firestore revisions."""
+    res = undo_project_timeline(uid, project_id)
+    if not res:
+        raise HTTPException(status_code=404, detail="No earlier revision to undo to")
+    return res
+
+@router.post("/{project_id}/redo")
+def redo_timeline_endpoint(project_id: str, uid: str = Depends(get_current_user)):
+    """Steps forward one revision in Firestore revisions."""
+    res = redo_project_timeline(uid, project_id)
+    if not res:
+        raise HTTPException(status_code=404, detail="No newer revision to redo to")
+    return res
 
 @router.post("/{project_id}/timeline")
-def update_timeline_clip(project_id: str, req: ClipTimingUpdateRequest):
+def update_timeline_clip(project_id: str, req: ClipTimingUpdateRequest, uid: str = Depends(get_current_user)):
     """Alias for update_clip_timing — used by the front-end timeline drag handler."""
-    return update_clip_timing(project_id, req)
+    return update_clip_timing(project_id, req, uid=uid)
 
 @router.post("/{project_id}/directives")
-def update_project_directives(project_id: str, body: Dict[str, Any] = Body(...)):
+def update_project_directives(project_id: str, body: Dict[str, Any] = Body(...), uid: str = Depends(get_current_user)):
     """Updates one or more control markdown files (STORYBOARD.md, SCRIPT.md, HANDOFF.md, frame.md)."""
     updated = []
     allowed = {"STORYBOARD.md", "SCRIPT.md", "HANDOFF.md", "frame.md"}
     for filename, content in body.items():
         if filename in allowed and isinstance(content, str):
-            ok = write_file(project_id, filename, content)
+            ok = write_file(project_id, filename, content, uid=uid)
             if ok:
                 updated.append(filename)
     return {"message": f"Updated {len(updated)} directive(s)", "updated": updated, "project_id": project_id}

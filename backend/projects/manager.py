@@ -34,10 +34,19 @@ def ensure_projects_root() -> str:
     os.makedirs(PROJECTS_DIR, exist_ok=True)
     return PROJECTS_DIR
 
-def get_project_dir(project_id: str) -> str:
-    """Returns absolute path to a specific project directory."""
+def _safe_segment(val: str, fallback: str = "default") -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9_.\-]", "_", (val or "").strip())
+    if not cleaned or cleaned in (".", ".."):
+        return fallback
+    return cleaned
+
+
+def get_project_dir(project_id: str, uid: str = "default") -> str:
+    """Returns absolute path to a user-scoped project directory: projects/{uid}/{projectId}/."""
     ensure_projects_root()
-    return os.path.join(PROJECTS_DIR, project_id)
+    safe_uid = _safe_segment(uid, "default")
+    safe_pid = _safe_segment(project_id, "project")
+    return os.path.join(PROJECTS_DIR, safe_uid, safe_pid)
 
 def probe_media_file(filepath: str) -> Dict[str, Any]:
     """
@@ -175,15 +184,15 @@ def _read_current_manifest(
         return None
     return cached_assets
 
-def generate_project_manifest(project_id: str, force: bool = False) -> List[Dict[str, Any]]:
+def generate_project_manifest(project_id: str, force: bool = False, uid: str = "default") -> List[Dict[str, Any]]:
     """
-    Inspects all media files in projects/<id>/assets/,
+    Inspects all media files in projects/<uid>/<id>/assets/,
     generates assets/manifest.json, and updates STORYBOARD.md.
 
     Skips the ffprobe pass entirely when every asset is older than the
     existing manifest (pass force=True to re-probe regardless).
     """
-    proj_dir = get_project_dir(project_id)
+    proj_dir = get_project_dir(project_id, uid=uid)
     assets_dir = os.path.join(proj_dir, "assets")
     if not os.path.isdir(assets_dir):
         return []
@@ -242,13 +251,13 @@ def generate_project_manifest(project_id: str, force: bool = False) -> List[Dict
         logger.warning(f"Could not write manifest.json: {e}")
 
     # Inject asset table into STORYBOARD.md
-    update_storyboard_with_manifest(project_id, manifest)
+    update_storyboard_with_manifest(project_id, manifest, uid=uid)
 
     return manifest
 
-def update_storyboard_with_manifest(project_id: str, manifest: List[Dict[str, Any]]):
+def update_storyboard_with_manifest(project_id: str, manifest: List[Dict[str, Any]], uid: str = "default"):
     """Appends or updates the Available Media Assets table in STORYBOARD.md."""
-    proj_dir = get_project_dir(project_id)
+    proj_dir = get_project_dir(project_id, uid=uid)
     storyboard_path = os.path.join(proj_dir, "STORYBOARD.md")
     if not os.path.exists(storyboard_path):
         return
@@ -335,16 +344,17 @@ Run `npx hyperframes check` to verify your changes.
         with open(target, "w", encoding="utf-8") as f:
             f.write(agent_guide)
 
-def list_projects() -> List[Dict[str, Any]]:
-    """Scans projects/ folder and returns metadata for each project found."""
+def list_projects(uid: str = "default") -> List[Dict[str, Any]]:
+    """Scans projects/<uid>/ folder and returns metadata for each project found."""
     ensure_projects_root()
     projects = []
-    
-    if not os.path.exists(PROJECTS_DIR):
+    user_dir = os.path.join(PROJECTS_DIR, _safe_segment(uid, "default"))
+
+    if not os.path.exists(user_dir):
         return []
 
-    for name in sorted(os.listdir(PROJECTS_DIR)):
-        proj_path = os.path.join(PROJECTS_DIR, name)
+    for name in sorted(os.listdir(user_dir)):
+        proj_path = os.path.join(user_dir, name)
         if not os.path.isdir(proj_path):
             continue
 
@@ -367,9 +377,9 @@ def list_projects() -> List[Dict[str, Any]]:
 
     return projects
 
-def get_project(project_id: str) -> Optional[Dict[str, Any]]:
+def get_project(project_id: str, uid: str = "default") -> Optional[Dict[str, Any]]:
     """Retrieves full details of a project from disk including manifest and files."""
-    proj_dir = get_project_dir(project_id)
+    proj_dir = get_project_dir(project_id, uid=uid)
     if not os.path.isdir(proj_dir):
         return None
 
@@ -402,7 +412,7 @@ def get_project(project_id: str) -> Optional[Dict[str, Any]]:
         except Exception:
             meta["assets"] = []
     else:
-        meta["assets"] = generate_project_manifest(project_id)
+        meta["assets"] = generate_project_manifest(project_id, uid=uid)
 
     meta["has_index_html"] = os.path.exists(os.path.join(proj_dir, "index.html"))
     meta["has_storyboard"] = os.path.exists(os.path.join(proj_dir, "STORYBOARD.md"))
@@ -451,10 +461,11 @@ def create_project(
     aspect_ratio: str = "16:9",
     category: str = "Standard Video",
     mood: str = "dynamic",
-    seed_demo_assets: bool = False
+    seed_demo_assets: bool = False,
+    uid: str = "default",
 ) -> Dict[str, Any]:
     """Scaffolds a complete HyperFrames workspace with git repo, skills, and manifest."""
-    proj_dir = get_project_dir(project_id)
+    proj_dir = get_project_dir(project_id, uid=uid)
     os.makedirs(proj_dir, exist_ok=True)
     os.makedirs(os.path.join(proj_dir, "assets"), exist_ok=True)
     if seed_demo_assets:
@@ -587,7 +598,7 @@ def create_project(
     provision_hyperframes_skills(proj_dir)
 
     # 8. Generate Asset Manifest
-    generate_project_manifest(project_id)
+    generate_project_manifest(project_id, uid=uid)
 
     # 9. Initialize Git repo in project folder & commit checkpoint
     try:
@@ -599,9 +610,9 @@ def create_project(
 
     return meta
 
-def read_file(project_id: str, filename: str) -> Optional[str]:
+def read_file(project_id: str, filename: str, uid: str = "default") -> Optional[str]:
     """Reads a text file from a project directory safely."""
-    proj_dir = get_project_dir(project_id)
+    proj_dir = get_project_dir(project_id, uid=uid)
     safe_name = os.path.basename(filename)
     target = os.path.join(proj_dir, safe_name)
     if not os.path.exists(target):
@@ -613,9 +624,9 @@ def read_file(project_id: str, filename: str) -> Optional[str]:
         logger.error(f"Error reading {target}: {e}")
         return None
 
-def write_file(project_id: str, filename: str, content: str) -> bool:
+def write_file(project_id: str, filename: str, content: str, uid: str = "default") -> bool:
     """Writes a text file to the project directory."""
-    proj_dir = get_project_dir(project_id)
+    proj_dir = get_project_dir(project_id, uid=uid)
     os.makedirs(proj_dir, exist_ok=True)
     safe_name = os.path.basename(filename)
     target = os.path.join(proj_dir, safe_name)
@@ -627,9 +638,9 @@ def write_file(project_id: str, filename: str, content: str) -> bool:
         logger.error(f"Error writing to {target}: {e}")
         return False
 
-def save_asset(project_id: str, filename: str, content_bytes: bytes, update_manifest: bool = True) -> str:
+def save_asset(project_id: str, filename: str, content_bytes: bytes, update_manifest: bool = True, uid: str = "default") -> str:
     """Saves a binary media asset, then updates manifest.json automatically."""
-    proj_dir = get_project_dir(project_id)
+    proj_dir = get_project_dir(project_id, uid=uid)
     assets_dir = os.path.join(proj_dir, "assets")
     os.makedirs(assets_dir, exist_ok=True)
     safe_name = os.path.basename(filename)
@@ -638,28 +649,28 @@ def save_asset(project_id: str, filename: str, content_bytes: bytes, update_mani
         f.write(content_bytes)
 
     if update_manifest:
-        generate_project_manifest(project_id)
+        generate_project_manifest(project_id, uid=uid)
     return target
 
-def save_asset_path(project_id: str, filename: str, source_path: str, update_manifest: bool = True) -> str:
+def save_asset_path(project_id: str, filename: str, source_path: str, update_manifest: bool = True, uid: str = "default") -> str:
     """Moves an already-written temp file into assets/ (no full in-memory copy)."""
-    proj_dir = get_project_dir(project_id)
+    proj_dir = get_project_dir(project_id, uid=uid)
     assets_dir = os.path.join(proj_dir, "assets")
     os.makedirs(assets_dir, exist_ok=True)
     target = os.path.join(assets_dir, os.path.basename(filename))
     os.replace(source_path, target)
 
     if update_manifest:
-        generate_project_manifest(project_id)
+        generate_project_manifest(project_id, uid=uid)
     return target
 
 # ----------------------------------------------------------------------
 # Git Checkpoint & Rollback Operations (Phase D)
 # ----------------------------------------------------------------------
 
-def create_git_checkpoint(project_id: str, message: str) -> Optional[str]:
-    """Creates a local Git commit in projects/<id>/ and returns commit hash."""
-    proj_dir = get_project_dir(project_id)
+def create_git_checkpoint(project_id: str, message: str, uid: str = "default") -> Optional[str]:
+    """Creates a local Git commit in projects/<uid>/<id>/ and returns commit hash."""
+    proj_dir = get_project_dir(project_id, uid=uid)
     if not os.path.isdir(os.path.join(proj_dir, ".git")):
         subprocess.run(["git", "init"], cwd=proj_dir, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -673,9 +684,9 @@ def create_git_checkpoint(project_id: str, message: str) -> Optional[str]:
         logger.error(f"Error creating git checkpoint in {proj_dir}: {e}")
     return None
 
-def get_project_git_history(project_id: str) -> List[Dict[str, Any]]:
+def get_project_git_history(project_id: str, uid: str = "default") -> List[Dict[str, Any]]:
     """Returns the list of git commits for the project workspace."""
-    proj_dir = get_project_dir(project_id)
+    proj_dir = get_project_dir(project_id, uid=uid)
     if not os.path.isdir(os.path.join(proj_dir, ".git")):
         return []
 
@@ -707,9 +718,9 @@ def get_project_git_history(project_id: str) -> List[Dict[str, Any]]:
         logger.error(f"Error fetching git history: {e}")
         return []
 
-def get_commit_diff(project_id: str, commit_hash: str) -> str:
+def get_commit_diff(project_id: str, commit_hash: str, uid: str = "default") -> str:
     """Returns git show diff output for a specific checkpoint."""
-    proj_dir = get_project_dir(project_id)
+    proj_dir = get_project_dir(project_id, uid=uid)
     try:
         res = subprocess.run(
             ["git", "show", commit_hash, "--stat", "--patch"],
@@ -721,13 +732,13 @@ def get_commit_diff(project_id: str, commit_hash: str) -> str:
     except Exception as e:
         return str(e)
 
-def revert_to_checkpoint(project_id: str, commit_hash: str) -> bool:
+def revert_to_checkpoint(project_id: str, commit_hash: str, uid: str = "default") -> bool:
     """Rolls back the project workspace to the exact state of commit_hash."""
-    proj_dir = get_project_dir(project_id)
+    proj_dir = get_project_dir(project_id, uid=uid)
     try:
         res = subprocess.run(["git", "checkout", commit_hash, "--", "."], cwd=proj_dir, capture_output=True, text=True)
         if res.returncode == 0:
-            create_git_checkpoint(project_id, f"checkpoint(rollback): restored to {commit_hash[:7]}")
+            create_git_checkpoint(project_id, f"checkpoint(rollback): restored to {commit_hash[:7]}", uid=uid)
             return True
         return False
     except Exception as e:

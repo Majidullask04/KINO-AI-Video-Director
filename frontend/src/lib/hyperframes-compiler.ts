@@ -177,7 +177,7 @@ export function compileTimelineToHtml(
       .clip { position: absolute; inset: 0; width: 100%; height: 100%; }
       .safe-zone-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 100; display: none; }
       .safe-zone-action { position: absolute; top: 5%; left: 5%; right: 5%; bottom: 5%; border: 1px dashed rgba(59, 130, 246, 0.4); }
-      .safe-zone-title { position: absolute; top: 10%; left: 10%; right: 10%; bottom: 10%; border: 1px dashed rgba(245, 158, 11, 0.4); }
+      .safe-zone-title { position: absolute; top: 10%; left: 10%; right: 10%; bottom: 10%; border: 1px dashed rgba(226, 146, 36, 0.4); }
     </style>
   </head>
   <body>

@@ -1,0 +1,285 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // All structured user data is strictly scoped under users/{userId}:
+    //
+    // 1. Collection: users/{userId}/settings/{settingId}
+    //    Document ID: settingId (e.g., "config")
+    //    Fields:
+    //      - Flexible user/studio configuration map (max 50 keys)
+    //      - createdAt: timestamp | ISO-8601 string (optional, immutable if set)
+    //      - updatedAt: timestamp | ISO-8601 string (optional)
+    //
+    // 2. Collection: users/{userId}/projects/{projectId}
+    //    Document ID: projectId
+    //    Fields:
+    //      - name: string (required, 1..200 chars)
+    //      - aspectRatio: string (optional, 1..20 chars, e.g. "16:9")
+    //      - fps: number (optional, > 0 && <= 240)
+    //      - width: int (optional, > 0 && <= 16384)
+    //      - height: int (optional, > 0 && <= 16384)
+    //      - timeline: map (<= 100 keys) | list (<= 2000 items) (optional)
+    //      - createdAt: timestamp | ISO-8601 string (required, immutable)
+    //      - updatedAt: timestamp | ISO-8601 string (optional)
+    //
+    // 3. Collection: users/{userId}/projects/{projectId}/revisions/{revId}
+    //    Document ID: revId (Undo/Redo snapshots)
+    //    Fields:
+    //      - label: string (required, 1..200 chars)
+    //      - timeline: map (<= 100 keys) | list (<= 2000 items) (required)
+    //      - createdAt: timestamp | ISO-8601 string (required, immutable)
+    //
+    // 4. Collection: users/{userId}/projects/{projectId}/assets/{assetId}
+    //    Document ID: assetId
+    //    Fields:
+    //      - filename: string (required, 1..255 chars)
+    //      - originalName: string (optional, 1..255 chars)
+    //      - localPath: string (optional, 1..1024 chars)
+    //      - mediaType: string (required, 1..100 chars)
+    //      - duration: number (optional, >= 0 && <= 86400)
+    //      - width: int (optional, >= 0 && <= 16384)
+    //      - height: int (optional, >= 0 && <= 16384)
+    //      - fps: number (optional, >= 0 && <= 240)
+    //      - probe: map (optional, <= 100 keys)
+    //      - transcript: map (<= 100 keys) | list (<= 10000 items) | string (<= 500000 chars) (optional)
+    //      - isDerived: bool (optional)
+    //      - parentAssetId: string (1..128 chars) | null (optional)
+    //      - createdAt: timestamp | ISO-8601 string (required, immutable)
+    //
+    // 5. Collection: users/{userId}/projects/{projectId}/messages/{msgId}
+    //    Document ID: msgId
+    //    Fields:
+    //      - role: string (required, in ['user', 'assistant', 'system', 'tool', 'model'])
+    //      - content: string (required, 0..100000 chars)
+    //      - toolCalls: list (<= 100 items) | null (optional)
+    //      - createdAt: timestamp | ISO-8601 string (required, immutable)
+    //
+    // 6. Collection: users/{userId}/projects/{projectId}/jobs/{jobId}
+    //    Document ID: jobId
+    //    Fields:
+    //      - status: string (required, in ['pending', 'queued', 'running', 'completed', 'failed', 'cancelled'])
+    //      - pipeline: string (1..200 chars) | list (<= 100 items) | map (<= 50 keys) (optional)
+    //      - logs: list (<= 2000 items) | string (<= 200000 chars) (optional)
+    //      - outputAssetId: string (1..128 chars) | null (optional)
+    //      - contactSheetUrl: string (1..2048 chars) | null (optional)
+    //      - error: string (0..10000 chars) | null (optional)
+    //      - createdAt: timestamp | ISO-8601 string (required, immutable)
+    //      - updatedAt: timestamp | ISO-8601 string (optional)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() <= 64 &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp || isValidDateString(val);
+    }
+
+    function isValidTimeline(val) {
+      return (val is map && val.size() <= 100) ||
+             (val is list && val.size() <= 2000);
+    }
+
+    function isValidTranscript(val) {
+      return (val is map && val.size() <= 100) ||
+             (val is list && val.size() <= 10000) ||
+             (val is string && val.size() <= 500000);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidSetting(data) {
+      return data is map &&
+             data.keys().size() <= 50 &&
+             (!('createdAt' in data) || isValidTimestamp(data.createdAt)) &&
+             (!('updatedAt' in data) || isValidTimestamp(data.updatedAt));
+    }
+
+    function isValidProject(data) {
+      return hasOnlyAllowedFields(data, [
+               'name', 'aspectRatio', 'fps', 'width', 'height',
+               'timeline', 'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields(data, ['name', 'createdAt']) &&
+             isValidString(data.name, 1, 200) &&
+             (!('aspectRatio' in data) || isValidString(data.aspectRatio, 1, 20)) &&
+             (!('fps' in data) || (data.fps is number && data.fps > 0 && data.fps <= 240)) &&
+             (!('width' in data) || (data.width is int && data.width > 0 && data.width <= 16384)) &&
+             (!('height' in data) || (data.height is int && data.height > 0 && data.height <= 16384)) &&
+             (!('timeline' in data) || isValidTimeline(data.timeline)) &&
+             isValidTimestamp(data.createdAt) &&
+             (!('updatedAt' in data) || isValidTimestamp(data.updatedAt));
+    }
+
+    function isValidRevision(data) {
+      return hasOnlyAllowedFields(data, ['label', 'timeline', 'createdAt']) &&
+             hasRequiredFields(data, ['label', 'timeline', 'createdAt']) &&
+             isValidString(data.label, 1, 200) &&
+             isValidTimeline(data.timeline) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAsset(data) {
+      return hasOnlyAllowedFields(data, [
+               'filename', 'originalName', 'localPath', 'mediaType',
+               'duration', 'width', 'height', 'fps', 'probe',
+               'transcript', 'isDerived', 'parentAssetId', 'createdAt'
+             ]) &&
+             hasRequiredFields(data, ['filename', 'mediaType', 'createdAt']) &&
+             isValidString(data.filename, 1, 255) &&
+             (!('originalName' in data) || isValidString(data.originalName, 1, 255)) &&
+             (!('localPath' in data) || isValidString(data.localPath, 1, 1024)) &&
+             isValidString(data.mediaType, 1, 100) &&
+             (!('duration' in data) || (data.duration is number && data.duration >= 0 && data.duration <= 86400)) &&
+             (!('width' in data) || (data.width is int && data.width >= 0 && data.width <= 16384)) &&
+             (!('height' in data) || (data.height is int && data.height >= 0 && data.height <= 16384)) &&
+             (!('fps' in data) || (data.fps is number && data.fps >= 0 && data.fps <= 240)) &&
+             (!('probe' in data) || (data.probe is map && data.probe.size() <= 100)) &&
+             (!('transcript' in data) || data.transcript == null || isValidTranscript(data.transcript)) &&
+             (!('isDerived' in data) || data.isDerived is bool) &&
+             (!('parentAssetId' in data) || data.parentAssetId == null || isValidString(data.parentAssetId, 1, 128)) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidMessage(data) {
+      return hasOnlyAllowedFields(data, ['role', 'content', 'toolCalls', 'createdAt']) &&
+             hasRequiredFields(data, ['role', 'content', 'createdAt']) &&
+             data.role in ['user', 'assistant', 'system', 'tool', 'model'] &&
+             isValidString(data.content, 0, 100000) &&
+             (!('toolCalls' in data) || data.toolCalls == null || (data.toolCalls is list && data.toolCalls.size() <= 100)) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidJob(data) {
+      return hasOnlyAllowedFields(data, [
+               'status', 'pipeline', 'logs', 'outputAssetId',
+               'contactSheetUrl', 'error', 'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields(data, ['status', 'createdAt']) &&
+             data.status in ['pending', 'queued', 'running', 'completed', 'failed', 'cancelled'] &&
+             (!('pipeline' in data) || isValidString(data.pipeline, 1, 200) || (data.pipeline is list && data.pipeline.size() <= 100) || (data.pipeline is map && data.pipeline.size() <= 50)) &&
+             (!('logs' in data) || data.logs == null || (data.logs is list && data.logs.size() <= 2000) || isValidString(data.logs, 0, 200000)) &&
+             (!('outputAssetId' in data) || data.outputAssetId == null || isValidString(data.outputAssetId, 1, 128)) &&
+             (!('contactSheetUrl' in data) || data.contactSheetUrl == null || isValidString(data.contactSheetUrl, 1, 2048)) &&
+             (!('error' in data) || data.error == null || isValidString(data.error, 0, 10000)) &&
+             isValidTimestamp(data.createdAt) &&
+             (!('updatedAt' in data) || isValidTimestamp(data.updatedAt));
+    }
+
+    // ===============================================================
+    // Collection Rules (Strictly Scoped to users/{userId})
+    // ===============================================================
+
+    match /users/{userId} {
+
+      match /settings/{settingId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && uidUnchanged() && isValidSetting(request.resource.data);
+        allow update: if isOwner(userId) && uidNotModified() &&
+          (!('createdAt' in resource.data) || areImmutableFieldsUnchanged(['createdAt'])) &&
+          isValidSetting(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      match /projects/{projectId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidProject(request.resource.data);
+        allow update: if isOwner(userId) &&
+          areImmutableFieldsUnchanged(['createdAt']) &&
+          isValidProject(request.resource.data);
+        allow delete: if isOwner(userId);
+
+        match /revisions/{revId} {
+          allow read: if isOwner(userId);
+          allow create: if isOwner(userId) && isValidRevision(request.resource.data);
+          allow update: if isOwner(userId) &&
+            areImmutableFieldsUnchanged(['createdAt']) &&
+            isValidRevision(request.resource.data);
+          allow delete: if isOwner(userId);
+        }
+
+        match /assets/{assetId} {
+          allow read: if isOwner(userId);
+          allow create: if isOwner(userId) && isValidAsset(request.resource.data);
+          allow update: if isOwner(userId) &&
+            areImmutableFieldsUnchanged(['createdAt']) &&
+            isValidAsset(request.resource.data);
+          allow delete: if isOwner(userId);
+        }
+
+        match /messages/{msgId} {
+          allow read: if isOwner(userId);
+          allow create: if isOwner(userId) && isValidMessage(request.resource.data);
+          allow update: if isOwner(userId) &&
+            areImmutableFieldsUnchanged(['createdAt']) &&
+            isValidMessage(request.resource.data);
+          allow delete: if isOwner(userId);
+        }
+
+        match /jobs/{jobId} {
+          allow read: if isOwner(userId);
+          allow create: if isOwner(userId) && isValidJob(request.resource.data);
+          allow update: if isOwner(userId) &&
+            areImmutableFieldsUnchanged(['createdAt']) &&
+            isValidJob(request.resource.data);
+          allow delete: if isOwner(userId);
+        }
+      }
+    }
+
+    // ===============================================================
+    // Default Deny All Other Paths
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

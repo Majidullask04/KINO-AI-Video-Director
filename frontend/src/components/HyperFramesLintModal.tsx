@@ -1,5 +1,6 @@
 "use client";
 
+import { authFetch } from "@/lib/auth-fetch";
 import React, { useState, useEffect } from "react";
 import {
   CheckCircle2,
@@ -32,7 +33,7 @@ export const HyperFramesLintModal: React.FC<HyperFramesLintModalProps> = ({
 
   const runLint = () => {
     setIsLoading(true);
-    fetch(`${API_BASE}/api/hyperframes/projects/${projectId}/lint`)
+    authFetch(`${API_BASE}/api/hyperframes/projects/${projectId}/lint`)
       .then((res) => res.json())
       .then((data) => {
         if (data && data.report) {
@@ -103,7 +104,7 @@ export const HyperFramesLintModal: React.FC<HyperFramesLintModalProps> = ({
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
+            <ShieldCheck className="w-4 h-4 text-success" />
             <span style={{ fontSize: "13px", fontWeight: 700, color: "#f5f5f5" }}>
               KINO Contract Verification Gate
             </span>
@@ -141,7 +142,7 @@ export const HyperFramesLintModal: React.FC<HyperFramesLintModalProps> = ({
         <div style={{ padding: "18px", overflowY: "auto", flex: 1 }}>
           {isLoading ? (
             <div style={{ padding: "40px", textAlign: "center", color: "#a0a0a0" }}>
-              <RefreshCw className="w-6 h-6 animate-spin text-emerald-400 mx-auto mb-2" />
+              <RefreshCw className="w-6 h-6 animate-spin text-accent mx-auto mb-2" />
               <div style={{ fontSize: "12px", fontFamily: "'IBM Plex Mono', monospace" }}>
                 Running headless Chrome gate & contract validation...
               </div>
@@ -173,7 +174,7 @@ export const HyperFramesLintModal: React.FC<HyperFramesLintModalProps> = ({
               >
                 <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                   {report.status === "passed" ? (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                    <CheckCircle2 className="w-5 h-5 text-success" />
                   ) : report.status === "warnings" ? (
                     <AlertTriangle className="w-5 h-5 text-amber-400" />
                   ) : (
@@ -222,7 +223,7 @@ export const HyperFramesLintModal: React.FC<HyperFramesLintModalProps> = ({
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                         {c.status === "passed" ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                          <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
                         ) : c.status === "warning" ? (
                           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
                         ) : (
@@ -312,7 +313,7 @@ export const HyperFramesLintModal: React.FC<HyperFramesLintModalProps> = ({
                 color: "#f5f5f5",
               }}
             >
-              {copiedCli ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              {copiedCli ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
               <span>{copiedCli ? "Copied" : "Copy CLI Check"}</span>
             </button>
             <button

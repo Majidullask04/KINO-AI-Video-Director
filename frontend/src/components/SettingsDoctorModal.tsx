@@ -1,5 +1,6 @@
 "use client";
 
+import { authFetch } from "@/lib/auth-fetch";
 import React, { useState, useEffect } from "react";
 import { X, CheckCircle2, AlertCircle, RefreshCw, Cpu, HardDrive, Terminal } from "lucide-react";
 import { API_BASE } from "@/utils/media";
@@ -23,12 +24,12 @@ export const SettingsDoctorModal: React.FC<SettingsDoctorModalProps> = ({ isOpen
   const loadPrerequisites = async (force = false) => {
     setIsLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/cli/prerequisites${force ? "?force=1" : ""}`);
+      const res = await authFetch(`${API_BASE}/api/cli/prerequisites${force ? "?force=1" : ""}`);
       if (res.ok) {
         const data = await res.json();
         setPrereqs(data);
       }
-      const aRes = await fetch(`${API_BASE}/api/cli/agents`);
+      const aRes = await authFetch(`${API_BASE}/api/cli/agents`);
       if (aRes.ok) {
         const aData = await aRes.json();
         setAgents(aData.agents || []);
@@ -48,7 +49,7 @@ export const SettingsDoctorModal: React.FC<SettingsDoctorModalProps> = ({ isOpen
         {/* Header */}
         <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-[#34D399]/15 flex items-center justify-center text-[#34D399]">
+            <div className="w-8 h-8 rounded-xl bg-[#E29224]/15 flex items-center justify-center text-[#E29224]">
               <Cpu size={16} />
             </div>
             <div>
@@ -70,7 +71,7 @@ export const SettingsDoctorModal: React.FC<SettingsDoctorModalProps> = ({ isOpen
         <div className="p-5 overflow-y-auto space-y-4 flex-1">
           {isLoading ? (
             <div className="py-12 flex flex-col items-center justify-center gap-2 text-[#9E9E98]">
-              <RefreshCw size={20} className="animate-spin text-[#34D399]" />
+              <RefreshCw size={20} className="animate-spin text-[#E29224]" />
               <span className="text-xs">Probing host environment...</span>
             </div>
           ) : (
@@ -89,7 +90,7 @@ export const SettingsDoctorModal: React.FC<SettingsDoctorModalProps> = ({ isOpen
                       </div>
                     </div>
                     {prereqs?.node_valid ? (
-                      <span className="text-[#34D399] flex items-center gap-1 text-[11px] font-medium">
+                      <span className="text-[#E29224] flex items-center gap-1 text-[11px] font-medium">
                         <CheckCircle2 size={14} /> Ready
                       </span>
                     ) : (
@@ -106,7 +107,7 @@ export const SettingsDoctorModal: React.FC<SettingsDoctorModalProps> = ({ isOpen
                         {prereqs?.ffmpeg_version || "bin/ffmpeg"}
                       </div>
                     </div>
-                    <span className="text-[#34D399] flex items-center gap-1 text-[11px] font-medium">
+                    <span className="text-[#E29224] flex items-center gap-1 text-[11px] font-medium">
                       <CheckCircle2 size={14} /> ARM64 Fast
                     </span>
                   </div>
@@ -118,7 +119,7 @@ export const SettingsDoctorModal: React.FC<SettingsDoctorModalProps> = ({ isOpen
                         {prereqs?.ffprobe_version || "bin/ffprobe"}
                       </div>
                     </div>
-                    <span className="text-[#34D399] flex items-center gap-1 text-[11px] font-medium">
+                    <span className="text-[#E29224] flex items-center gap-1 text-[11px] font-medium">
                       <CheckCircle2 size={14} /> Probing active
                     </span>
                   </div>
@@ -128,7 +129,7 @@ export const SettingsDoctorModal: React.FC<SettingsDoctorModalProps> = ({ isOpen
                       <div className="text-[12px] font-medium text-[#F4F4F2]">Headless Chrome Workers</div>
                       <div className="text-[10px] text-[#9E9E98]">8 parallel browser render threads</div>
                     </div>
-                    <span className="text-[#34D399] flex items-center gap-1 text-[11px] font-medium">
+                    <span className="text-[#E29224] flex items-center gap-1 text-[11px] font-medium">
                       <CheckCircle2 size={14} /> Cached
                     </span>
                   </div>
@@ -152,7 +153,7 @@ export const SettingsDoctorModal: React.FC<SettingsDoctorModalProps> = ({ isOpen
                       className="bg-[#222220] p-2.5 rounded-xl border border-white/5 flex items-center justify-between"
                     >
                       <span className="text-xs text-[#F4F4F2] font-medium">{ag.name}</span>
-                      <span className="w-2 h-2 rounded-full bg-[#34D399]" />
+                      <span className="w-2 h-2 rounded-full bg-[#E29224]" />
                     </div>
                   ))}
                 </div>

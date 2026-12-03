@@ -125,7 +125,7 @@ export const CheckpointHistoryModal: React.FC<CheckpointHistoryModalProps> = ({
         {/* Header */}
         <div className="p-4 border-b border-white/[0.06] bg-[#181817] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
-            <GitCommit size={18} className="text-[#34D399]" />
+            <GitCommit size={18} className="text-[#E29224]" />
             <div>
               <h2 className="text-sm font-bold text-white">Checkpoints &amp; Workspace History</h2>
               <span className="text-xs text-[#9E9E98]">
@@ -136,7 +136,7 @@ export const CheckpointHistoryModal: React.FC<CheckpointHistoryModalProps> = ({
 
           <div className="flex items-center gap-3">
             {actionNotice && (
-              <span className="text-xs text-[#34D399] flex items-center gap-1 font-mono">
+              <span className="text-xs text-[#E29224] flex items-center gap-1 font-mono">
                 <CheckCircle2 size={13} /> {actionNotice}
               </span>
             )}
@@ -161,7 +161,7 @@ export const CheckpointHistoryModal: React.FC<CheckpointHistoryModalProps> = ({
           <button
             onClick={handleCreateSnapshot}
             disabled={isSaving}
-            className="pill-mint text-xs py-1.5 px-3.5 font-bold flex items-center gap-1.5 shrink-0"
+            className="pill-accent text-xs py-1.5 px-3.5 font-bold flex items-center gap-1.5 shrink-0"
           >
             <Plus size={13} />
             <span>{isSaving ? "Saving..." : "Save Checkpoint"}</span>
@@ -187,7 +187,7 @@ export const CheckpointHistoryModal: React.FC<CheckpointHistoryModalProps> = ({
                     onClick={() => setSelectedCheckpoint(cp)}
                     className={`p-2.5 rounded-xl border cursor-pointer transition-all flex items-start justify-between ${
                       isSelected
-                        ? "bg-white/10 border-[#34D399] shadow-sm"
+                        ? "bg-white/10 border-[#E29224] shadow-sm"
                         : "bg-[#181817]/60 border-white/5 hover:border-white/15"
                     }`}
                   >
@@ -227,7 +227,7 @@ export const CheckpointHistoryModal: React.FC<CheckpointHistoryModalProps> = ({
 
                   <button
                     onClick={() => handleRestoreCheckpoint(selectedCheckpoint)}
-                    className="pill-mint text-xs py-1.5 px-4 font-bold flex items-center gap-1.5 shadow-md"
+                    className="pill-accent text-xs py-1.5 px-4 font-bold flex items-center gap-1.5 shadow-md"
                   >
                     <RotateCcw size={13} />
                     <span>Restore This State</span>
@@ -270,7 +270,7 @@ export const CheckpointHistoryModal: React.FC<CheckpointHistoryModalProps> = ({
                           className="bg-[#141413] border border-white/5 p-2 rounded-lg text-xs flex items-center justify-between"
                         >
                           <span className="text-zinc-200 truncate">{clip.name}</span>
-                          <span className="text-[10px] font-mono text-[#34D399] shrink-0">
+                          <span className="text-[10px] font-mono text-[#E29224] shrink-0">
                             {clip.start.toFixed(1)}s - {(clip.start + clip.duration).toFixed(1)}s
                           </span>
                         </div>

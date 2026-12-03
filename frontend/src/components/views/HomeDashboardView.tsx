@@ -6,28 +6,20 @@ import {
   Plus,
   Home as HomeIcon,
   Palette,
-  Folder,
-  Layers,
   Download,
-  Archive,
-  BookOpen,
   Sparkles,
   Settings,
-  Tv,
   ArrowUp,
-  MessageSquare,
   Video,
   List,
   Film,
-  ExternalLink,
   ChevronRight,
-  MoreHorizontal
+  MoreHorizontal,
 } from "lucide-react";
 import { Project } from "@/types";
-import { BrandLogo, FrameyMascot } from "../BrandLogo";
+import { BrandLogo } from "../BrandLogo";
 import { BrandKitsDrawer } from "../BrandKitsDrawer";
 import { SettingsDoctorModal } from "../SettingsDoctorModal";
-import { API_BASE } from "@/utils/media";
 import { deleteProject, checkBackendAvailability } from "@/lib/storage-adapter";
 
 interface HomeDashboardViewProps {
@@ -89,10 +81,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
     }
   };
 
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-
   const handleArchiveProject = async (projectId: string) => {
-    setOpenMenuId(null);
     try {
       await deleteProject(projectId);
     } catch (e) {
@@ -106,24 +95,24 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
   );
 
   return (
-    <div className="w-full h-screen bg-[#0F0F0E] p-3 flex gap-3 text-[#F4F4F2] overflow-hidden select-none">
-      {/* 1. Left Navigation Panel (240px rounded-2xl island) */}
-      <aside className="w-[240px] bg-[#181817] border border-white/[0.07] rounded-2xl flex flex-col justify-between p-3.5 shrink-0 overflow-y-auto">
-        <div className="space-y-4">
+    <div className="w-full h-screen bg-paper p-3 flex gap-3 text-ink overflow-hidden select-none">
+      {/* 1. Left Navigation Panel */}
+      <aside className="w-[240px] bg-paper-2 border border-rule flex flex-col justify-between p-4 shrink-0 overflow-y-auto">
+        <div className="space-y-5">
           {/* Logo & Quick Actions */}
-          <div className="flex items-center justify-between pb-1">
+          <div className="flex items-center justify-between pb-2 border-b border-rule">
             <BrandLogo />
-            <div className="flex items-center gap-1 text-[#9E9E98]">
+            <div className="flex items-center gap-1 text-muted">
               <button
                 onClick={() => setSearchQuery(searchQuery ? "" : " ")}
-                className="w-7 h-7 rounded-lg hover:bg-white/10 hover:text-white flex items-center justify-center transition-colors"
+                className="w-7 h-7 hover:bg-paper-3 hover:text-ink flex items-center justify-center transition-colors"
                 title="Search projects"
               >
                 <Search size={14} />
               </button>
               <button
                 onClick={handleLetsGo}
-                className="w-7 h-7 rounded-lg hover:bg-white/10 hover:text-white flex items-center justify-center transition-colors"
+                className="w-7 h-7 hover:bg-paper-3 hover:text-ink flex items-center justify-center transition-colors"
                 title="New project"
               >
                 <Plus size={15} />
@@ -140,20 +129,20 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search projects..."
                 autoFocus
-                className="w-full bg-[#222220] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-[#F4F4F2] placeholder-[#686863] outline-none"
+                className="w-full bg-paper-3 border border-rule focus:border-accent px-3 py-1.5 text-xs text-ink placeholder-muted outline-none"
               />
             </div>
           )}
 
           {/* Primary Nav Links */}
-          <nav className="space-y-0.5">
-            <button className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white/[0.06] text-white font-medium text-xs">
-              <HomeIcon size={14} className="text-[#34D399]" />
+          <nav className="space-y-1">
+            <button className="w-full flex items-center justify-start gap-2.5 px-3 py-2 bg-paper-3 text-ink font-medium text-xs border border-rule">
+              <HomeIcon size={14} className="text-accent" />
               <span>Home</span>
             </button>
             <button
               onClick={() => setIsBrandKitOpen(true)}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[#9E9E98] hover:text-white hover:bg-white/[0.04] text-xs transition-colors"
+              className="w-full flex items-center justify-start gap-2.5 px-3 py-2 text-muted hover:text-ink hover:bg-paper-3/60 text-xs transition-colors"
             >
               <Palette size={14} />
               <span>Brand kits</span>
@@ -161,18 +150,13 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
           </nav>
 
           {/* Projects Folder & List */}
-          <div className="pt-2">
-            <div className="flex items-center justify-between px-2 text-[11px] font-medium text-[#686863] uppercase tracking-wider mb-1">
+          <div className="pt-3 border-t border-rule">
+            <div className="flex items-center justify-between px-2 text-xs font-medium text-muted mb-2">
               <span>Projects</span>
-              <MoreHorizontal size={13} className="cursor-pointer hover:text-white" />
+              <span className="text-xs tabular-nums text-muted">{filteredProjects.length}</span>
             </div>
 
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs text-[#9E9E98] hover:bg-white/[0.04] cursor-pointer">
-                <Folder size={13} />
-                <span className="truncate">video editing</span>
-              </div>
-
+            <div className="space-y-1">
               {filteredProjects.map((p) => {
                 const isActive = activeProject?.id === p.id;
                 return (
@@ -182,19 +166,21 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                       onSelectProject(p);
                       onOpenStudio();
                     }}
-                    className={`w-full flex items-center justify-between px-3 py-1.5 rounded-xl text-xs transition-all ${
+                    className={`w-full flex items-center justify-between px-3 py-2 text-xs transition-colors ${
                       isActive
-                        ? "bg-white/[0.08] text-white font-medium"
-                        : "text-[#9E9E98] hover:text-white hover:bg-white/[0.04]"
+                        ? "bg-paper-3 text-ink font-medium border border-rule"
+                        : "text-muted hover:text-ink hover:bg-paper-3/50"
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-3.5 h-3.5 rounded bg-zinc-800 border border-white/10 shrink-0 flex items-center justify-center">
-                        <Video size={9} className={isActive ? "text-[#34D399]" : "text-zinc-400"} />
+                      <div className="w-4 h-4 bg-paper border border-rule shrink-0 flex items-center justify-center">
+                        <Video size={10} className={isActive ? "text-accent" : "text-muted"} />
                       </div>
                       <span className="truncate">{p.title}</span>
                     </div>
-                    <span className="text-[10px] text-[#686863] font-mono shrink-0">1d</span>
+                    <span className="text-xs text-muted tabular-nums shrink-0">
+                      {p.duration ? `${p.duration}s` : "12s"}
+                    </span>
                   </button>
                 );
               })}
@@ -203,60 +189,18 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
         </div>
 
         {/* Left Bottom Section Links */}
-        <div className="space-y-1 pt-3 border-t border-white/[0.06] text-[#9E9E98]">
-          <div
-            onClick={() => {
-              setSearchQuery("");
-            }}
-            className="flex items-center justify-between px-3 py-1.5 rounded-lg hover:bg-white/[0.04] cursor-pointer text-xs transition-colors"
-          >
-            <div className="flex items-center gap-2">
-              <Layers size={13} />
-              <span>All projects ({projects.length})</span>
-            </div>
-          </div>
-
-          <div
+        <div className="space-y-1 pt-3 border-t border-rule text-muted">
+          <button
             onClick={onRefreshProjects}
-            className="flex items-center justify-between px-3 py-1.5 rounded-lg hover:bg-white/[0.04] cursor-pointer text-xs text-[#34D399]"
+            className="w-full flex items-center justify-start gap-2 px-3 py-2 hover:bg-paper-3 hover:text-ink text-xs transition-colors"
           >
-            <div className="flex items-center gap-2">
-              <Download size={13} />
-              <span className="font-medium">Refresh projects ({projects.length})</span>
-            </div>
-          </div>
-
-          <div
-            onClick={() => {
-              setSearchQuery(searchQuery === "archive" ? "" : "archive");
-            }}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs hover:bg-white/[0.04] cursor-pointer"
-          >
-            <Archive size={13} />
-            <span>Archived (0)</span>
-          </div>
-
-          <div
-            onClick={() => window.open("https://github.com/heygen-com/hyperframes", "_blank")}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs hover:bg-white/[0.04] cursor-pointer"
-          >
-            <BookOpen size={13} />
-            <span>Learn KINO</span>
-            <ExternalLink size={11} className="ml-auto opacity-50" />
-          </div>
-
-          <div
-            onClick={() => setIsSettingsOpen(true)}
-            className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs text-[#686863] hover:text-[#9E9E98] cursor-pointer transition-colors"
-            title="Local Free Tier — Deterministic ARM64 Runtime"
-          >
-            <span>Free · Local Native</span>
-            <span className="w-1.5 h-1.5 rounded-full bg-[#34D399]" />
-          </div>
+            <Download size={13} className="text-accent" />
+            <span>Refresh projects</span>
+          </button>
 
           <button
             onClick={() => setIsSettingsOpen(true)}
-            className="w-full flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs hover:text-white hover:bg-white/[0.04] transition-colors"
+            className="w-full flex items-center justify-start gap-2 px-3 py-2 text-xs hover:text-ink hover:bg-paper-3 transition-colors"
           >
             <Settings size={13} />
             <span>Settings</span>
@@ -266,30 +210,19 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
 
       {/* 2. Main Dashboard Area */}
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Top Header: Centered "Make something." + Right Discord & Status */}
-        <header className="h-14 flex items-center justify-between px-4 shrink-0">
-          <div className="w-[180px]">
-            <div
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono border transition-all ${
-                isBackendOnline
-                  ? "bg-emerald-950/60 text-[#34D399] border-emerald-500/30"
-                  : "bg-white/5 text-[#9E9E98] border-white/10"
-              }`}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  isBackendOnline ? "bg-[#34D399] animate-pulse" : "bg-[#9E9E98]"
-                }`}
-              />
-              <span>{isBackendOnline ? "CLI Engine Online" : "Browser Mode (Free)"}</span>
-            </div>
+        {/* Top Header */}
+        <header className="h-14 flex items-center justify-between px-4 shrink-0 border-b border-rule mb-3">
+          <div className="flex items-center gap-3">
+            <span className="text-xs px-2.5 py-1 border border-rule bg-paper-2 text-ink-2">
+              {isBackendOnline ? "Local Engine Online" : "Browser Mode (Free)"}
+            </span>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#F4F4F2]">
-            Make something.
+          <h1 className="text-xl font-light tracking-tight text-ink">
+            New production
           </h1>
           <button
             onClick={onOpenStudio}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-xs font-medium text-white transition-all shadow-sm"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-paper-2 hover:bg-paper-3 border border-rule hover:border-rule-2 text-xs font-medium text-ink transition-colors"
           >
             <span>Open Studio</span>
             <ChevronRight size={13} />
@@ -298,15 +231,17 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
 
         {/* Content Area: Center Starter Card + Right Projects Grid */}
         <div className="flex-1 flex gap-3 min-h-0 overflow-hidden">
-          {/* A. Center Starter Card (380px rounded-2xl island) */}
-          <div className="w-[380px] bg-[#181817] border border-white/[0.07] rounded-2xl p-5 flex flex-col justify-between shrink-0 shadow-xl overflow-y-auto">
+          {/* A. Center Starter Card */}
+          <div className="w-[396px] bg-paper-2 border border-rule p-5 flex flex-col justify-between shrink-0 overflow-y-auto">
             <div className="space-y-4">
-              {/* Top Mode Segmented Switch */}
-              <div className="flex items-center gap-1 bg-[#222220] p-1 rounded-xl w-fit border border-white/5">
+              {/* Top Mode Segmented Switch (Make / Clip / Script) */}
+              <div className="grid grid-cols-3 gap-1 bg-paper p-1 border border-rule">
                 <button
                   onClick={() => setStarterMode("make")}
-                  className={`text-xs px-3 py-1 flex items-center gap-1.5 rounded-lg transition-all ${
-                    starterMode === "make" ? "pill-mint" : "text-[#9E9E98] hover:text-white"
+                  className={`text-xs py-1.5 px-2.5 flex items-center justify-center gap-1.5 transition-colors font-medium ${
+                    starterMode === "make"
+                      ? "bg-accent text-accent-ink font-semibold"
+                      : "text-muted hover:text-ink"
                   }`}
                   title="Prompt to Video"
                 >
@@ -318,26 +253,32 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                     setStarterMode("record");
                     homeFileInputRef.current?.click();
                   }}
-                  className={`px-3 py-1 text-xs rounded-lg transition-all flex items-center gap-1 ${
-                    starterMode === "record" ? "pill-mint" : "text-[#9E9E98] hover:text-white"
+                  className={`py-1.5 px-2.5 text-xs transition-colors flex items-center justify-center gap-1.5 font-medium ${
+                    starterMode === "record"
+                      ? "bg-accent text-accent-ink font-semibold"
+                      : "text-muted hover:text-ink"
                   }`}
-                  title="Footage & Screen (Click to pick files)"
+                  title="Upload local video or audio clip"
                 >
-                  <Video size={13} />
+                  <Video size={12} />
+                  <span>Clip</span>
                 </button>
                 <button
                   onClick={() => setStarterMode("script")}
-                  className={`px-3 py-1 text-xs rounded-lg transition-all flex items-center gap-1 ${
-                    starterMode === "script" ? "pill-mint" : "text-[#9E9E98] hover:text-white"
+                  className={`py-1.5 px-2.5 text-xs transition-colors flex items-center justify-center gap-1.5 font-medium ${
+                    starterMode === "script"
+                      ? "bg-accent text-accent-ink font-semibold"
+                      : "text-muted hover:text-ink"
                   }`}
                   title="Script-First Direction"
                 >
-                  <List size={13} />
+                  <List size={12} />
+                  <span>Script</span>
                 </button>
               </div>
 
-              {/* Clean Textarea Input Box */}
-              <div className="bg-[#222220] border border-white/10 rounded-xl p-3.5 flex flex-col justify-between min-h-[170px] focus-within:border-white/20 transition-colors">
+              {/* Textarea Input Box */}
+              <div className="bg-paper-3 border border-rule p-4 flex flex-col justify-between min-h-[184px] focus-within:border-accent transition-colors">
                 <input
                   type="file"
                   ref={homeFileInputRef}
@@ -351,21 +292,21 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                   onChange={(e) => setPromptText(e.target.value)}
                   placeholder={
                     starterMode === "make"
-                      ? "Describe your video or paste a TikTok, Instagram or YouTube link."
+                      ? "Describe your video, paste a brief, or outline your scenes..."
                       : starterMode === "record"
-                      ? "Direct raw footage clips (click + to select files)..."
-                      : "Write your video narration script..."
+                      ? "Drop local footage or click + to attach video/audio clips..."
+                      : "Write your voiceover or dialogue script..."
                   }
-                  rows={4}
-                  className="w-full bg-transparent text-sm text-[#F4F4F2] placeholder-[#686863] resize-none outline-none leading-relaxed"
+                  rows={5}
+                  className="w-full bg-transparent text-sm text-ink placeholder-muted resize-none outline-none leading-relaxed"
                 />
 
-                {/* Bottom Row Inside Box: + media, brand kit pill, arrow button */}
-                <div className="flex items-center justify-between pt-2">
+                {/* Bottom Row Inside Box */}
+                <div className="flex items-center justify-between pt-2 border-t border-rule">
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => homeFileInputRef.current?.click()}
-                      className="w-6 h-6 rounded-lg bg-white/5 hover:bg-white/10 text-[#9E9E98] hover:text-white flex items-center justify-center transition-colors"
+                      className="w-7 h-7 bg-paper-2 hover:bg-paper border border-rule text-muted hover:text-ink flex items-center justify-center transition-colors"
                       title="Upload local media into assets/"
                     >
                       <Plus size={13} />
@@ -373,17 +314,18 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
 
                     <button
                       onClick={() => setIsBrandKitOpen(true)}
-                      className="pill-dark text-[11px] py-1 px-2.5 flex items-center gap-1.5 text-[#9E9E98] hover:text-white"
+                      className="text-xs py-1 px-2.5 bg-paper-2 hover:bg-paper border border-rule flex items-center gap-1.5 text-muted hover:text-ink transition-colors"
                     >
-                      <Palette size={11} className="text-[#34D399]" />
-                      <span>No brand kit</span>
+                      <Palette size={11} className="text-accent" />
+                      <span>Brand kit</span>
                     </button>
                   </div>
 
                   <button
                     onClick={handleLetsGo}
                     disabled={isCreating}
-                    className="w-7 h-7 rounded-full bg-white/15 hover:bg-white text-white hover:text-black flex items-center justify-center transition-all"
+                    className="w-7 h-7 bg-accent hover:bg-accent-hover text-accent-ink flex items-center justify-center transition-colors"
+                    title="Create project"
                   >
                     <ArrowUp size={14} />
                   </button>
@@ -392,9 +334,9 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
 
               {/* Your cuts (optional) */}
               <div className="space-y-2 pt-1">
-                <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#9E9E98]">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-muted">
                   <Film size={12} />
-                  <span>Your cuts (optional)</span>
+                  <span>Scene structure</span>
                 </div>
 
                 <div className="grid grid-cols-4 gap-1.5">
@@ -404,10 +346,10 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                       <button
                         key={cut}
                         onClick={() => toggleCut(cut)}
-                        className={`py-2 text-[11px] font-medium rounded-xl border text-center transition-all ${
+                        className={`py-2 text-xs font-medium border text-center transition-colors ${
                           isSelected
-                            ? "bg-[#222220] border-[#34D399]/40 text-[#34D399] shadow-[0_0_12px_rgba(52,211,153,0.1)]"
-                            : "bg-[#222220]/60 border-white/5 text-[#686863] hover:text-[#9E9E98]"
+                            ? "bg-paper-3 border-accent text-accent"
+                            : "bg-paper border-rule text-muted hover:text-ink"
                         }`}
                       >
                         {cut}
@@ -423,20 +365,20 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
               <button
                 onClick={handleLetsGo}
                 disabled={isCreating}
-                className="w-full bg-[#34D399] hover:bg-[#2DD4BF] text-[#0F0F0E] font-semibold text-sm py-3.5 rounded-xl flex items-center justify-center gap-2 transition-all shadow-[0_4px_20px_rgba(52,211,153,0.25)] hover:shadow-[0_6px_25px_rgba(52,211,153,0.35)]"
+                className="w-full bg-accent hover:bg-accent-hover text-accent-ink font-semibold text-sm py-3 flex items-center justify-center gap-2 transition-colors"
               >
                 {isCreating ? (
                   <span>Scaffolding KINO Project...</span>
                 ) : (
-                  <span>Let&apos;s go</span>
+                  <span>Create &amp; Open Studio</span>
                 )}
               </button>
 
-              <div className="flex items-center justify-between text-[11px] text-[#686863] px-1">
-                <span>Add an API key to make voiceovers, av...</span>
+              <div className="flex items-center justify-between text-xs text-muted px-1">
+                <span>Configure Gemini, OpenAI, or Groq keys</span>
                 <button
                   onClick={() => setIsSettingsOpen(true)}
-                  className="text-[#9E9E98] hover:text-white underline font-medium"
+                  className="text-ink-2 hover:text-accent underline font-medium"
                 >
                   Add key
                 </button>
@@ -444,14 +386,14 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
             </div>
           </div>
 
-          {/* B. Right Projects & Inspiration Island (flex-1 rounded-2xl island) */}
-          <div className="flex-1 bg-[#181817] border border-white/[0.07] rounded-2xl p-5 flex flex-col justify-between overflow-y-auto shadow-xl">
-            <div className="space-y-5">
+          {/* B. Right Projects Grid */}
+          <div className="flex-1 bg-paper-2 border border-rule p-5 flex flex-col justify-between overflow-y-auto min-w-0">
+            <div className="space-y-4">
               {/* Projects Header */}
-              <div className="flex items-center justify-between pb-1">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-semibold text-white">Your Video Productions</h2>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-[#9E9E98] font-mono">
+              <div className="flex items-center justify-between pb-2 border-b border-rule">
+                <div className="flex items-center gap-2.5">
+                  <h2 className="text-sm font-medium text-ink">Your Video Productions</h2>
+                  <span className="text-xs px-2 py-0.5 bg-paper-3 border border-rule text-muted tabular-nums">
                     {filteredProjects.length}
                   </span>
                 </div>
@@ -459,14 +401,14 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
 
               {/* Visual Project Cards Grid */}
               {filteredProjects.length === 0 ? (
-                <div className="flex flex-col items-center justify-center p-12 text-center border border-white/5 bg-[#222220]/50 rounded-2xl space-y-3">
-                  <div className="w-12 h-12 rounded-full bg-white/5 flex items-center justify-center text-zinc-400">
+                <div className="flex flex-col items-center justify-center p-12 text-center border border-rule bg-paper-3 space-y-3">
+                  <div className="w-12 h-12 bg-paper border border-rule flex items-center justify-center text-muted">
                     <Film size={20} />
                   </div>
                   <div>
-                    <h4 className="text-xs font-semibold text-white">No video productions found</h4>
-                    <p className="text-[11px] text-[#9E9E98] mt-1">
-                      Type a video description or click &quot;Let&apos;s go&quot; on the left to start editing.
+                    <h4 className="text-xs font-semibold text-ink">No video productions found</h4>
+                    <p className="text-xs text-muted mt-1">
+                      Enter a video description or click Create &amp; Open Studio to begin.
                     </p>
                   </div>
                 </div>
@@ -480,29 +422,35 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                           onSelectProject(p);
                           onOpenStudio();
                         }}
-                        className="group bg-[#222220] border border-white/5 hover:border-white/20 rounded-xl overflow-hidden cursor-pointer transition-all duration-200 hover:-translate-y-0.5 shadow-md flex flex-col"
+                        className="group bg-paper-3 border border-rule hover:border-rule-2 overflow-hidden cursor-pointer transition-colors flex flex-col min-w-0"
                       >
                         {/* Aspect Ratio Video Preview Area */}
-                        <div className="w-full aspect-video bg-[#0F0F0E] relative overflow-hidden flex items-center justify-center">
-                          {/* Ambient glow */}
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent z-10" />
-                          <div className="w-10 h-10 rounded-full bg-white/10 group-hover:bg-[#34D399] group-hover:text-black flex items-center justify-center transition-colors z-20">
+                        <div className="w-full aspect-video bg-paper relative overflow-hidden flex items-center justify-center border-b border-rule">
+                          <div className="w-10 h-10 bg-paper-2 border border-rule group-hover:bg-accent group-hover:text-accent-ink group-hover:border-accent flex items-center justify-center transition-colors">
                             <Video size={16} />
                           </div>
-                          <span className="absolute bottom-2 right-2 text-[10px] font-mono text-white/70 bg-black/60 px-1.5 py-0.5 rounded z-20">
-                            {p.aspect_ratio || "16:9"}
-                          </span>
+                          <div className="absolute top-2 left-2">
+                            <span className="text-xs tabular-nums text-ink bg-paper-2 border border-rule px-1.5 py-0.5">
+                              {p.aspect_ratio || "16:9"}
+                            </span>
+                          </div>
+                          <div className="absolute bottom-2 right-2">
+                            <span className="text-xs tabular-nums text-muted bg-paper-2 border border-rule px-1.5 py-0.5">
+                              {p.duration ? `${p.duration}s` : "12s"}
+                            </span>
+                          </div>
                         </div>
 
                         {/* Title & Metadata & Action */}
-                        <div className="p-3 flex items-center justify-between">
+                        <div className="p-3 flex items-center justify-between gap-2">
                           <div className="min-w-0 flex-1">
-                            <h3 className="text-xs font-semibold text-[#F4F4F2] group-hover:text-[#34D399] transition-colors truncate">
+                            <h3 className="text-xs font-medium text-ink group-hover:text-accent transition-colors truncate">
                               {p.title}
                             </h3>
-                            <p className="text-[10px] text-[#686863] mt-0.5 font-mono">
-                              {p.duration ? `${p.duration}s` : "12s"} • {p.aspect_ratio || "16:9"}
-                            </p>
+                            <div className="flex items-center gap-2 mt-1 text-xs text-muted tabular-nums">
+                              <span>{p.duration ? `${p.duration}s` : "12s"}</span>
+                              <span>{p.aspect_ratio || "16:9"}</span>
+                            </div>
                           </div>
                           <button
                             onClick={(e) => {
@@ -511,7 +459,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                                 handleArchiveProject(p.id);
                               }
                             }}
-                            className="w-6 h-6 rounded hover:bg-white/10 text-[#686863] hover:text-red-400 flex items-center justify-center transition-colors ml-2 shrink-0"
+                            className="w-6 h-6 hover:bg-paper text-muted hover:text-error flex items-center justify-center transition-colors shrink-0"
                             title="Delete project"
                           >
                             <MoreHorizontal size={14} />
@@ -525,20 +473,17 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
             </div>
 
             {/* Bottom App Status Bar */}
-            <div className="flex items-center justify-between pt-4 border-t border-white/[0.06] text-xs">
-              <div className="flex items-center gap-2 text-[#9E9E98] text-[11px] font-mono">
-                <span className="w-2 h-2 rounded-full bg-[#34D399]" />
-                <span>KINO Studio · HyperFrames Deterministic Engine</span>
-              </div>
+            <div className="flex items-center justify-between pt-4 border-t border-rule text-xs">
+              <span className="text-xs text-muted">
+                KINO Studio: Deterministic Local NLE
+              </span>
 
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setIsSettingsOpen(true)}
-                  className="text-[11px] text-[#9E9E98] hover:text-white px-2.5 py-1 rounded-lg hover:bg-white/5 transition-colors"
-                >
-                  Engine Settings
-                </button>
-              </div>
+              <button
+                onClick={() => setIsSettingsOpen(true)}
+                className="text-xs text-muted hover:text-ink px-2.5 py-1 hover:bg-paper-3 transition-colors"
+              >
+                Engine Settings
+              </button>
             </div>
           </div>
         </div>
@@ -552,7 +497,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
         onBrandKitSaved={onRefreshProjects}
       />
 
-      {/* Settings / CLI Doctor Modal */}
+      {/* Settings & Doctor Modal */}
       <SettingsDoctorModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
@@ -560,4 +505,3 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
     </div>
   );
 };
-

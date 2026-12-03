@@ -134,7 +134,7 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
       <div className="px-3.5 py-2.5 border-b border-[#2a2a2a] bg-[#18181b] flex flex-col gap-2 shrink-0">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-3.5 h-3.5 text-emerald-400" strokeWidth={1.8} />
+            <Sparkles className="w-3.5 h-3.5 text-accent" strokeWidth={1.8} />
             <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-100">
               KINO Director Agent
             </h2>
@@ -148,7 +148,7 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
         <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
           <button
             onClick={() => setInputPrompt("/hyperframes ")}
-            className="text-[9.5px] font-mono px-2 py-0.5 rounded bg-[#0a0a0a] border border-[#2a2a2a] text-zinc-400 hover:text-emerald-400 hover:border-emerald-500/30"
+            className="text-[9.5px] font-mono px-2 py-0.5 rounded bg-[#0a0a0a] border border-[#2a2a2a] text-zinc-400 hover:text-accent hover:border-accent/30"
             title="KINO Core Skill"
           >
             /hyperframes
@@ -173,7 +173,7 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
         <div className="grid grid-cols-3 gap-1.5 text-[9.5px]">
           <div className="px-2 py-1 rounded bg-[#0a0a0a] border border-[#2a2a2a] flex items-center justify-between">
             <span className="text-zinc-500">Contract</span>
-            <span className="text-emerald-400 font-mono">Passed</span>
+            <span className="text-success font-mono">Passed</span>
           </div>
           <div className="px-2 py-1 rounded bg-[#0a0a0a] border border-[#2a2a2a] flex items-center justify-between">
             <span className="text-zinc-500">Model</span>
@@ -181,7 +181,7 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
           </div>
           <div className="px-2 py-1 rounded bg-[#0a0a0a] border border-[#2a2a2a] flex items-center justify-between">
             <span className="text-zinc-500">Seeking</span>
-            <span className="text-emerald-400 font-mono">30 FPS</span>
+            <span className="text-success font-mono">30 FPS</span>
           </div>
         </div>
 
@@ -189,7 +189,7 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
         {creatorPreferences.length > 0 && (
           <div className="p-2 rounded bg-[#0a0a0a] border border-[#2a2a2a] text-[10px] space-y-1.5">
             <div className="flex items-center gap-1.5 text-zinc-400 font-mono text-[9px] uppercase tracking-wider">
-              <Bookmark className="w-2.5 h-2.5 text-emerald-400" />
+              <Bookmark className="w-2.5 h-2.5 text-accent" />
               <span>Learned Style Rules ({creatorPreferences.length})</span>
             </div>
             <div className="flex flex-wrap gap-1">
@@ -231,7 +231,7 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
                     Editorial Actions:
                   </div>
                   {m.executionSteps.map((step, idx) => (
-                    <div key={idx} className="flex items-center gap-1.5 text-emerald-400 font-mono">
+                    <div key={idx} className="flex items-center gap-1.5 text-success font-mono">
                       <CheckCircle2 className="w-3 h-3 shrink-0" />
                       <span>{step}</span>
                     </div>
@@ -241,7 +241,7 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
 
               {/* Memory Indicator Chip */}
               {m.learnedPreference && (
-                <div className="mt-2 pt-2 border-t border-[#2a2a2a] flex items-center gap-1.5 text-[10px] text-emerald-400 font-mono">
+                <div className="mt-2 pt-2 border-t border-[#2a2a2a] flex items-center gap-1.5 text-[10px] text-success font-mono">
                   <Bookmark className="w-3 h-3 shrink-0" />
                   <span>Saved to your director style preferences</span>
                 </div>
@@ -255,8 +255,8 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
 
         {isRevising && (
           <div className="p-3 rounded bg-[#18181b] border border-[#2a2a2a] text-xs text-zinc-300 space-y-1.5 animate-pulse">
-            <div className="flex items-center gap-2 font-medium text-emerald-400">
-              <RefreshCw className="w-3 h-3 animate-spin text-emerald-400" />
+            <div className="flex items-center gap-2 font-medium text-accent">
+              <RefreshCw className="w-3 h-3 animate-spin text-accent" />
               <span>KINO Director Agent is revising timeline...</span>
             </div>
             <div className="text-[10px] text-zinc-500 font-mono">
@@ -270,7 +270,7 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
       <div className="px-3 py-2 border-t border-[#2a2a2a] bg-[#18181b]">
         <div className="flex items-center justify-between text-[9px] text-zinc-500 uppercase tracking-wider font-mono font-medium mb-1.5">
           <span>AI AGENT DIRECTIVES</span>
-          <span className="text-emerald-400">QUICK PROMPTS</span>
+          <span className="text-accent">QUICK PROMPTS</span>
         </div>
         <div className="flex flex-col gap-1.5">
           {QUICK_PROMPTS.slice(0, 3).map((item, i) => (
@@ -283,7 +283,7 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
                 title={`Apply: ${item.prompt}`}
               >
                 <span className="truncate">{item.label}</span>
-                <span className="text-[9px] font-mono text-emerald-400 font-medium uppercase shrink-0 ml-1">Run</span>
+                <span className="text-[9px] font-mono text-accent font-medium uppercase shrink-0 ml-1">Run</span>
               </button>
               <button
                 type="button"

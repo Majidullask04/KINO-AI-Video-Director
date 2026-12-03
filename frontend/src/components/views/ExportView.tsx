@@ -1,5 +1,6 @@
 "use client";
 
+import { authFetch } from "@/lib/auth-fetch";
 import React, { useState } from "react";
 import { Download, Terminal, Copy, Check, Code2, Film, ShieldCheck } from "lucide-react";
 import { Project, CutDecision, EditVersion } from "@/types";
@@ -36,7 +37,7 @@ export const ExportView: React.FC<ExportViewProps> = ({
     if (!activeProject) return;
     setIsDownloading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/hyperframes/projects/${activeProject.id}/composition`);
+      const res = await authFetch(`${API_BASE}/api/hyperframes/projects/${activeProject.id}/composition`);
       if (res.ok) {
         const data = await res.json();
         const blob = new Blob([data.html], { type: "text/html;charset=utf-8" });
@@ -200,18 +201,18 @@ export const ExportView: React.FC<ExportViewProps> = ({
           <div className="p-3 bg-[#0a0a0a] rounded border border-[#2a2a2a] space-y-2 mt-2">
             <div className="flex items-center justify-between">
               <span className="font-mono text-[10.5px] text-zinc-400 flex items-center gap-1.5">
-                <Terminal className="w-3.5 h-3.5 text-emerald-400" />
+                <Terminal className="w-3.5 h-3.5 text-accent" />
                 <span>KINO CLI Commands</span>
               </span>
               <button
                 onClick={handleCopyCli}
                 style={{ padding: "2px 6px", fontSize: "10px", background: "none", border: "none", color: "#a0a0a0", cursor: "pointer" }}
               >
-                {copiedCli ? <Check className="w-3 h-3 text-emerald-400 inline mr-1" /> : <Copy className="w-3 h-3 inline mr-1" />}
+                {copiedCli ? <Check className="w-3 h-3 text-success inline mr-1" /> : <Copy className="w-3 h-3 inline mr-1" />}
                 <span>{copiedCli ? "Copied" : "Copy"}</span>
               </button>
             </div>
-            <pre className="font-mono text-[11px] text-emerald-400 m-0 leading-relaxed overflow-x-auto">
+            <pre className="font-mono text-[11px] text-success m-0 leading-relaxed overflow-x-auto">
               {cliRenderCommand}
             </pre>
           </div>
@@ -234,7 +235,7 @@ export const ExportView: React.FC<ExportViewProps> = ({
           <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
             <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 10px", backgroundColor: "#18181b", borderRadius: "4px", border: "1px solid #2a2a2a", fontSize: "11px" }}>
               <span style={{ color: "#a0a0a0" }}>Total Duration</span>
-              <span className="font-mono font-semibold text-emerald-400">{activeProject?.target_duration || 12.0}s</span>
+              <span className="font-mono font-semibold text-accent">{activeProject?.target_duration || 12.0}s</span>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 10px", backgroundColor: "#18181b", borderRadius: "4px", border: "1px solid #2a2a2a", fontSize: "11px" }}>
               <span style={{ color: "#a0a0a0" }}>Timeline Clips Count</span>
@@ -246,7 +247,7 @@ export const ExportView: React.FC<ExportViewProps> = ({
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 10px", backgroundColor: "#18181b", borderRadius: "4px", border: "1px solid #2a2a2a", fontSize: "11px" }}>
               <span style={{ color: "#a0a0a0" }}>Deterministic Gate</span>
-              <span className="font-mono text-emerald-400">PASSED (No Random / No Drift)</span>
+              <span className="font-mono text-success">PASSED (No Random / No Drift)</span>
             </div>
           </div>
 

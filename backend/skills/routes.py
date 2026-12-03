@@ -10,9 +10,11 @@ Exposes:
 import json
 import logging
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+
+from backend.db import get_current_user
 
 from backend.skills.worker import (
     get_doctor_status,
@@ -87,14 +89,15 @@ def ffmpeg_skill_tools(full: bool = False):
 
 
 @router.post("/run")
-def run_ffmpeg_tool(req: SingleToolRequest):
-    """Executes a single contract-validated `ffmpeg-skill` tool inside the project sandbox."""
+def run_ffmpeg_tool(req: SingleToolRequest, uid: str = Depends(get_current_user)):
+    """Executes a single contract-validated `ffmpeg-skill` tool inside the user's project sandbox."""
     try:
         return run_single_tool(
             project_id=req.project_id,
             tool_name=req.tool,
             args=req.args,
             timeout=req.timeout,
+            uid=uid,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -106,10 +109,10 @@ def run_ffmpeg_tool(req: SingleToolRequest):
 
 
 @router.post("/run-pipeline")
-async def run_ffmpeg_pipeline(req: PipelineRequest):
+async def run_ffmpeg_pipeline(req: PipelineRequest, uid: str = Depends(get_current_user)):
     """
     Streams an SSE `Probe -> Edit -> Check -> Verify` execution pipeline
-    inside the project's sandboxed workspace.
+    inside the user's project sandboxed workspace.
     """
     steps_dicts = [{"tool": s.tool, "args": s.args} for s in req.steps]
 
@@ -120,6 +123,7 @@ async def run_ffmpeg_pipeline(req: PipelineRequest):
                 steps=steps_dicts,
                 source_asset=req.source_asset,
                 verify_platform=req.verify_platform,
+                uid=uid,
             ):
                 yield f"data: {json.dumps(evt)}\n\n"
         except Exception as e:
@@ -137,7 +141,7 @@ async def run_ffmpeg_pipeline(req: PipelineRequest):
 
 
 @router.post("/look")
-def generate_look_sheet(req: LookRequest):
+def generate_look_sheet(req: LookRequest, uid: str = Depends(get_current_user)):
     """Generates a contact sheet PNG (`look.py`) for visual verification in the Studio UI."""
     try:
         return generate_visual_look(
@@ -145,6 +149,7 @@ def generate_look_sheet(req: LookRequest):
             asset_filename=req.asset_filename,
             tiles=req.tiles,
             safe=req.safe,
+            uid=uid,
         )
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -156,13 +161,13 @@ def generate_look_sheet(req: LookRequest):
 
 
 @router.post("/cancel/{job_id}")
-def cancel_ffmpeg_job(job_id: str):
+def cancel_ffmpeg_job(job_id: str, uid: str = Depends(get_current_user)):
     """Terminates an active skill pipeline subprocess and cleans up temp files."""
     return cancel_skill_job(job_id)
 
 
 @router.post("/transcribe")
-def transcribe_project_asset(req: TranscribeRequest):
+def transcribe_project_asset(req: TranscribeRequest, uid: str = Depends(get_current_user)):
     """Transcribes an asset into timestamped segments cached at `<stem>.transcript.json`."""
     try:
         return transcribe_asset(
@@ -170,6 +175,7 @@ def transcribe_project_asset(req: TranscribeRequest):
             asset_filename=req.asset_filename,
             language=req.language,
             force=req.force,
+            uid=uid,
         )
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -181,7 +187,7 @@ def transcribe_project_asset(req: TranscribeRequest):
 
 
 @router.post("/apply-transcript-cuts")
-async def apply_transcript_cuts(req: TranscriptCutsRequest):
+async def apply_transcript_cuts(req: TranscriptCutsRequest, uid: str = Depends(get_current_user)):
     """Applies text-based keep/delete transcript cuts via `Probe -> cut.py -> Verify` SSE stream."""
     keep_dicts = [{"start": r.start, "end": r.end} for r in (req.keep_ranges or [])]
 
@@ -192,6 +198,7 @@ async def apply_transcript_cuts(req: TranscriptCutsRequest):
                 source_asset=req.source_asset,
                 keep_ranges=keep_dicts or None,
                 delete_segment_ids=req.delete_segment_ids,
+                uid=uid,
             ):
                 yield f"data: {json.dumps(evt)}\n\n"
         except Exception as e:
@@ -206,22 +213,3 @@ async def apply_transcript_cuts(req: TranscriptCutsRequest):
             "X-Accel-Buffering": "no",
         },
     )
-
-
-@router.post("/look")
-def generate_look_sheet(req: LookRequest):
-    """Generates a contact sheet PNG (`look.py`) for visual verification in the Studio UI."""
-    try:
-        return generate_visual_look(
-            project_id=req.project_id,
-            asset_filename=req.asset_filename,
-            tiles=req.tiles,
-            safe=req.safe,
-        )
-    except FileNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error(f"Visual look error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))

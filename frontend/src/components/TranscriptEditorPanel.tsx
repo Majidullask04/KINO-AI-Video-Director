@@ -57,7 +57,7 @@ export const TranscriptEditorPanel: React.FC<TranscriptEditorPanelProps> = ({
       const res = await transcribeAsset(projectId, sourceAsset, undefined, force);
       setSegments(res.segments || []);
       setDeletedIds(new Set());
-      setEngineInfo(`${res.engine || "whisper"} · ${res.language || "auto"}${res.cached ? " (cached)" : ""}`);
+      setEngineInfo(`${res.engine || "whisper"} (${res.language || "auto"})${res.cached ? " cached" : ""}`);
       if (!res.segments || res.segments.length === 0) {
         setErrorMsg("No spoken words detected in this clip.");
       }
@@ -104,20 +104,20 @@ export const TranscriptEditorPanel: React.FC<TranscriptEditorPanelProps> = ({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-          <FileText size={12} className="text-[#34D399]" />
+        <div className="text-xs text-muted flex items-center gap-1.5 font-medium">
+          <FileText size={12} className="text-accent" />
           <span>Transcript-First Editor</span>
         </div>
         {engineInfo && (
-          <span className="text-[10px] font-mono text-zinc-500 truncate max-w-[130px]" title={engineInfo}>
+          <span className="text-xs text-muted truncate max-w-[140px]" title={engineInfo}>
             {engineInfo}
           </span>
         )}
       </div>
 
       {!sourceAsset ? (
-        <div className="text-center py-6 text-[#9E9E98] text-xs leading-relaxed">
-          Select or upload a video/audio clip with speech to transcribe and edit by text.
+        <div className="text-center py-6 text-muted text-xs leading-relaxed">
+          Select or upload a video or audio clip with speech to transcribe and edit by text.
         </div>
       ) : (
         <>
@@ -126,16 +126,16 @@ export const TranscriptEditorPanel: React.FC<TranscriptEditorPanelProps> = ({
               type="button"
               disabled={!isBackendOnline || isTranscribing || isApplyingCuts}
               onClick={() => handleTranscribe(false)}
-              className="flex-1 py-2 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/10 text-xs font-semibold text-white flex items-center justify-center gap-1.5 disabled:opacity-40"
+              className="flex-1 py-2 px-3 bg-paper-3 hover:bg-paper border border-rule text-xs font-semibold text-ink flex items-center justify-center gap-1.5 disabled:opacity-40 transition-colors"
             >
               {isTranscribing ? (
                 <>
-                  <Loader2 size={13} className="animate-spin text-[#34D399]" />
+                  <Loader2 size={13} className="animate-spin text-accent" />
                   <span>Transcribing...</span>
                 </>
               ) : (
                 <>
-                  <FileText size={13} className="text-[#34D399]" />
+                  <FileText size={13} className="text-accent" />
                   <span>{segments.length > 0 ? "Reload Transcript" : "Transcribe Clip"}</span>
                 </>
               )}
@@ -146,7 +146,7 @@ export const TranscriptEditorPanel: React.FC<TranscriptEditorPanelProps> = ({
                 disabled={!isBackendOnline || isTranscribing}
                 onClick={() => handleTranscribe(true)}
                 title="Force re-transcribe"
-                className="p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 disabled:opacity-40"
+                className="p-2 bg-paper-3 hover:bg-paper border border-rule text-muted hover:text-ink disabled:opacity-40 transition-colors"
               >
                 <RefreshCw size={13} />
               </button>
@@ -154,20 +154,20 @@ export const TranscriptEditorPanel: React.FC<TranscriptEditorPanelProps> = ({
           </div>
 
           {errorMsg && (
-            <div className="text-[11px] font-mono text-amber-300 bg-amber-950/30 border border-amber-500/30 rounded-lg p-2">
+            <div className="text-xs text-warning bg-paper-3 border border-warning/40 p-2">
               {errorMsg}
             </div>
           )}
 
           {segments.length > 0 && (
             <>
-              <div className="text-[10px] text-zinc-400 flex items-center justify-between">
-                <span>Click text to seek · Click trash to cut</span>
+              <div className="text-xs text-muted flex items-center justify-between">
+                <span>Click text to seek, trash to cut</span>
                 {deletedIds.size > 0 && (
                   <button
                     type="button"
                     onClick={() => setDeletedIds(new Set())}
-                    className="text-zinc-400 hover:text-white flex items-center gap-1 font-mono"
+                    className="text-muted hover:text-ink flex items-center gap-1 transition-colors"
                   >
                     <RotateCcw size={10} />
                     <span>Reset ({deletedIds.size})</span>
@@ -182,12 +182,12 @@ export const TranscriptEditorPanel: React.FC<TranscriptEditorPanelProps> = ({
                   return (
                     <div
                       key={seg.id}
-                      className={`p-2 rounded-xl border transition-all flex items-start gap-2 ${
+                      className={`p-2 border transition-colors flex items-start gap-2 ${
                         isCut
-                          ? "bg-red-950/20 border-red-500/20 opacity-55"
+                          ? "bg-paper border-error/30 opacity-55"
                           : isActive
-                          ? "bg-[#34D399]/10 border-[#34D399]/40"
-                          : "bg-[#222220] border-white/5 hover:border-white/15"
+                          ? "bg-paper-3 border-accent"
+                          : "bg-paper-3 border-rule hover:border-rule-2"
                       }`}
                     >
                       <button
@@ -196,15 +196,15 @@ export const TranscriptEditorPanel: React.FC<TranscriptEditorPanelProps> = ({
                         className="text-left flex-1 min-w-0 space-y-0.5"
                         title="Seek playhead to this segment"
                       >
-                        <div className="flex items-center gap-1.5 text-[10px] font-mono text-[#34D399]">
+                        <div className="flex items-center gap-1.5 text-xs tabular-nums text-accent">
                           <Play size={9} />
                           <span>
-                            {formatTime(seg.start)} – {formatTime(seg.end)}
+                            {formatTime(seg.start)} to {formatTime(seg.end)}
                           </span>
                         </div>
                         <p
                           className={`text-xs leading-relaxed ${
-                            isCut ? "line-through text-zinc-500" : "text-zinc-100"
+                            isCut ? "line-through text-muted" : "text-ink"
                           }`}
                         >
                           {seg.text}
@@ -213,10 +213,10 @@ export const TranscriptEditorPanel: React.FC<TranscriptEditorPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => toggleSegment(seg.id)}
-                        className={`p-1.5 rounded-lg border transition-colors shrink-0 ${
+                        className={`p-1.5 border transition-colors shrink-0 ${
                           isCut
-                            ? "bg-red-500/20 border-red-500/40 text-red-300"
-                            : "bg-white/5 hover:bg-red-500/20 border-white/5 text-zinc-400 hover:text-red-300"
+                            ? "bg-paper border-error/40 text-error"
+                            : "bg-paper-2 hover:bg-paper border-rule text-muted hover:text-error"
                         }`}
                         title={isCut ? "Restore segment" : "Mark segment for removal"}
                       >
@@ -231,12 +231,12 @@ export const TranscriptEditorPanel: React.FC<TranscriptEditorPanelProps> = ({
                 type="button"
                 disabled={deletedIds.size === 0 || isApplyingCuts}
                 onClick={handleApplyTextCuts}
-                className="w-full py-2.5 px-3 rounded-xl bg-[#34D399] hover:bg-[#2DD4BF] text-[#0F0F0E] font-semibold text-xs flex items-center justify-center gap-1.5 transition-all disabled:opacity-40"
+                className="w-full py-2.5 px-3 bg-accent hover:bg-accent-hover text-accent-ink font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40"
               >
                 {isApplyingCuts ? (
                   <>
                     <Loader2 size={13} className="animate-spin" />
-                    <span>Cutting & Verifying...</span>
+                    <span>Cutting &amp; Verifying...</span>
                   </>
                 ) : (
                   <>

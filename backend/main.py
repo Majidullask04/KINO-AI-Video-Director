@@ -11,15 +11,17 @@ import logging
 from typing import Dict, Any, List, Optional
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Query
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Query, Body, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from backend.db import init_firebase, get_current_user, get_masked_settings, set_settings
 from backend.hyperframes.routes import router as hyperframes_router
 from backend.projects.routes import router as projects_router
 from backend.cli.routes import router as cli_router
 from backend.skills.routes import router as skills_router
+from backend.agent.routes import router as agent_router
 from backend.cli.runner import check_system_prerequisites, BIN_DIR
 from backend.projects.manager import ensure_projects_root, create_project, list_projects, get_project
 
@@ -28,7 +30,8 @@ logger = logging.getLogger("kino.main")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Initializes local projects directory and verifies host prerequisites."""
+    """Initializes Firebase Admin SDK, local projects directory, and host prerequisites."""
+    init_firebase()
     projects_root = ensure_projects_root()
     logger.info(f"KINO Workspace Root: {projects_root}")
 
@@ -78,6 +81,7 @@ app.include_router(projects_router)
 app.include_router(hyperframes_router)
 app.include_router(cli_router)
 app.include_router(skills_router)
+app.include_router(agent_router)
 
 # Direct System Endpoints
 @app.get("/")
@@ -105,9 +109,20 @@ def api_health():
 def api_system_prerequisites(force: bool = False):
     return check_system_prerequisites(force=force)
 
+@app.get("/api/settings")
+def api_get_settings(uid: str = Depends(get_current_user)):
+    """Returns persisted user settings from Firestore with API keys masked."""
+    return get_masked_settings(uid)
+
+@app.put("/api/settings")
+def api_put_settings(payload: Dict[str, Any] = Body(...), uid: str = Depends(get_current_user)):
+    """Saves API keys and active model preferences in Cloud Firestore."""
+    set_settings(uid, payload)
+    return get_masked_settings(uid)
+
 # Backward-compatible 1-click Demo Seed endpoint
 @app.post("/api/seed-demo")
-def seed_demo_project():
+def seed_demo_project(uid: str = Depends(get_current_user)):
     """Seeds a rich HyperFrames demo project on the local disk."""
     p_id = f"demo-project-{int(time.time()) % 10000}"
     meta = create_project(
@@ -115,6 +130,7 @@ def seed_demo_project():
         title="Autonomous Video Studio Reveal",
         duration=12.0,
         aspect_ratio="16:9",
+        uid=uid,
         category="YouTube Long-Form",
         mood="upbeat"
     )

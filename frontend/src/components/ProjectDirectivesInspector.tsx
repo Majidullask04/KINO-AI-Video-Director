@@ -1,5 +1,6 @@
 "use client";
 
+import { authFetch } from "@/lib/auth-fetch";
 import React, { useState, useEffect } from "react";
 import {
   FileText,
@@ -90,7 +91,7 @@ export const ProjectDirectivesInspector: React.FC<ProjectDirectivesInspectorProp
     setIsChecking(true);
     setCliOutput(null);
     try {
-      const res = await fetch(`${API_BASE}/api/cli/hyperframes/check`, {
+      const res = await authFetch(`${API_BASE}/api/cli/hyperframes/check`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ project_id: activeProject.id }),
@@ -165,7 +166,7 @@ export const ProjectDirectivesInspector: React.FC<ProjectDirectivesInspectorProp
             style={{
               padding: "4px 10px",
               fontSize: "10px",
-              backgroundColor: isDirty ? "#F59E0B" : "#27272A",
+              backgroundColor: isDirty ? "#E29224" : "#27272A",
               border: "none",
               color: isDirty ? "#000" : "#71717A",
               fontWeight: 600,
@@ -185,7 +186,7 @@ export const ProjectDirectivesInspector: React.FC<ProjectDirectivesInspectorProp
       {/* Status Bar */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "10px", color: "#71717A", fontFamily: "'IBM Plex Mono', monospace" }}>
         <span>
-          Editing: <strong style={{ color: "#F4F4F6" }}>{activeFile}</strong> {isDirty && <span style={{ color: "#F59E0B" }}>(modified)</span>}
+          Editing: <strong style={{ color: "#F4F4F6" }}>{activeFile}</strong> {isDirty && <span style={{ color: "#E29224" }}>(modified)</span>}
         </span>
         {statusMessage && (
           <span style={{ color: "#10B981", display: "flex", alignItems: "center", gap: "4px" }}>

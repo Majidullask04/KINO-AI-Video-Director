@@ -1,5 +1,6 @@
 "use client";
 
+import { authFetch } from "@/lib/auth-fetch";
 import { API_BASE } from "@/utils/media";
 import { TimelineProjectState, TimelineClip, LocalAssetRecord } from "@/types";
 import { checkBackendAvailability } from "./storage-adapter";
@@ -52,6 +53,11 @@ export interface SkillLogEvent {
   success?: boolean;
   output_file?: string;
   output_asset?: any;
+  contact_sheet_url?: string;
+  timeline?: TimelineProjectState;
+  assets?: LocalAssetRecord[];
+  chat_messages?: any[];
+  explanation?: string;
   data?: any;
   message?: string;
   error?: string;
@@ -109,14 +115,21 @@ let _cachedToolsContext: SkillToolsContext | null = null;
 export async function fetchSkillDoctor(force = false): Promise<SkillDoctorReport> {
   const isOnline = await checkBackendAvailability();
   if (!isOnline) {
-    return { ok: false, error: "Local backend offline (Browser Mode)" };
+    return { ok: false, error: "Local Worker Offline" };
   }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
   try {
-    const res = await fetch(`${API_BASE}/api/skills/ffmpeg/doctor${force ? "?force=true" : ""}`);
+    const res = await authFetch(`${API_BASE}/api/skills/ffmpeg/doctor${force ? "?force=true" : ""}`, {
+      signal: controller.signal,
+    });
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     return await res.json();
   } catch (e: any) {
-    return { ok: false, error: e?.message || "Failed to reach doctor endpoint" };
+    const isAbort = e?.name === "AbortError";
+    return { ok: false, error: isAbort ? "Doctor check timed out (>4s)" : e?.message || "Local Worker Offline" };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -125,7 +138,7 @@ export async function fetchSkillToolsContext(full = false): Promise<SkillToolsCo
   const isOnline = await checkBackendAvailability();
   if (!isOnline) return null;
   try {
-    const res = await fetch(`${API_BASE}/api/skills/ffmpeg/tools${full ? "?full=true" : ""}`);
+    const res = await authFetch(`${API_BASE}/api/skills/ffmpeg/tools${full ? "?full=true" : ""}`);
     if (!res.ok) return null;
     const data = (await res.json()) as SkillToolsContext;
     if (!full) _cachedToolsContext = data;
@@ -135,9 +148,28 @@ export async function fetchSkillToolsContext(full = false): Promise<SkillToolsCo
   }
 }
 
+export async function probeAsset(projectId: string, assetFilename: string): Promise<any | null> {
+  try {
+    const res = await authFetch(`${API_BASE}/api/skills/ffmpeg/run`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        project_id: projectId,
+        tool: "probe",
+        args: { inputs: [assetFilename] },
+      }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.success ? data.data : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function cancelSkillJob(jobId: string): Promise<{ job_id: string; cancelled: boolean }> {
   try {
-    const res = await fetch(`${API_BASE}/api/skills/ffmpeg/cancel/${encodeURIComponent(jobId)}`, {
+    const res = await authFetch(`${API_BASE}/api/skills/ffmpeg/cancel/${encodeURIComponent(jobId)}`, {
       method: "POST",
     });
     if (!res.ok) return { job_id: jobId, cancelled: false };
@@ -200,7 +232,7 @@ export async function runSkillPipelineStream(
   verifyPlatform: string | undefined,
   onEvent: (evt: SkillLogEvent) => void
 ): Promise<SkillLogEvent | null> {
-  const res = await fetch(`${API_BASE}/api/skills/ffmpeg/run-pipeline`, {
+  const res = await authFetch(`${API_BASE}/api/skills/ffmpeg/run-pipeline`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -247,7 +279,7 @@ export async function transcribeAsset(
   language?: string,
   force = false
 ): Promise<TranscriptResult> {
-  const res = await fetch(`${API_BASE}/api/skills/ffmpeg/transcribe`, {
+  const res = await authFetch(`${API_BASE}/api/skills/ffmpeg/transcribe`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -270,7 +302,7 @@ export async function applyTranscriptCutsStream(
   deleteSegmentIds: string[],
   onEvent: (evt: SkillLogEvent) => void
 ): Promise<SkillLogEvent | null> {
-  const res = await fetch(`${API_BASE}/api/skills/ffmpeg/apply-transcript-cuts`, {
+  const res = await authFetch(`${API_BASE}/api/skills/ffmpeg/apply-transcript-cuts`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -299,7 +331,7 @@ export async function generateVisualLook(
   tiles = "3x2",
   safe?: string
 ): Promise<VisualLookResult> {
-  const res = await fetch(`${API_BASE}/api/skills/ffmpeg/look`, {
+  const res = await authFetch(`${API_BASE}/api/skills/ffmpeg/look`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -314,6 +346,42 @@ export async function generateVisualLook(
     throw new Error(err.detail || `Visual look failed (HTTP ${res.status})`);
   }
   return await res.json();
+}
+
+// ─────────────────────────────────────────────────────────────
+// Phase 3/4: Unified Brain Agent SSE + Settings Sync
+// ─────────────────────────────────────────────────────────────
+
+export async function executeAgentStream(
+  projectId: string,
+  prompt: string,
+  selectedClipId: string | null | undefined,
+  engine: "gemini" | "cli",
+  onEvent: (evt: SkillLogEvent) => void
+): Promise<SkillLogEvent | null> {
+  const res = await authFetch(`${API_BASE}/api/agent/execute`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      project_id: projectId,
+      prompt,
+      selected_clip_id: selectedClipId || null,
+      engine,
+    }),
+  });
+  return _readSsePipeline(res, onEvent);
+}
+
+export async function saveBackendSettings(payload: Record<string, any>): Promise<void> {
+  try {
+    await authFetch(`${API_BASE}/api/settings`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Ignore when backend offline
+  }
 }
 
 /**

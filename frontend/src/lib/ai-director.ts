@@ -1,15 +1,20 @@
 "use client";
 
+import { authFetch } from "@/lib/auth-fetch";
 import { TimelineProjectState, TimelineClip } from "@/types";
 import { API_BASE } from "@/utils/media";
 import { checkBackendAvailability } from "./storage-adapter";
 import {
   fetchSkillToolsContext,
+  probeAsset,
+  transcribeAsset,
   runSkillPipelineStream,
+  executeAgentStream,
   applyVerifiedAssetToTimeline,
   SkillLogEvent,
   SkillPipelineStep,
   SkillToolsContext,
+  TranscriptResult,
 } from "./ffmpeg-skills";
 
 export interface ByokSettings {
@@ -24,20 +29,19 @@ export interface AiActionResult {
   updatedTimeline: TimelineProjectState;
   logMessage: string;
   actionsTaken: Array<{ type: string; description: string }>;
-  source: "local_cli" | "byok_api" | "builtin_rule" | "ffmpeg_skill";
+  source: "local_cli" | "byok_api" | "builtin_rule" | "ffmpeg_skill" | "unified_agent";
   previousTimeline?: TimelineProjectState;
   skillEvents?: SkillLogEvent[];
   verifiedAsset?: any;
+  contactSheetUrl?: string;
 }
 
 const BYOK_STORAGE_KEY = "kino_byok_settings";
 
 export const GEMINI_MODEL_CASCADE = [
-  "gemini-3.8-flash",
   "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
   "gemini-flash-latest",
-  "gemini-2.5-flash",
-  "gemini-2.5-pro",
 ];
 
 export function getByokSettings(): ByokSettings {
@@ -271,7 +275,7 @@ export async function testApiKey(
         headers: { Authorization: `Bearer ${key}` },
       });
       if (res.ok) {
-        return { ok: true, message: "OpenRouter connected successfully!", workingModel: "google/gemini-2.5-flash" };
+        return { ok: true, message: "OpenRouter connected successfully!", workingModel: "google/gemini-3.5-flash-lite" };
       }
       return { ok: false, message: `OpenRouter returned HTTP ${res.status}` };
     }
@@ -312,32 +316,127 @@ export async function testApiKey(
  * 2. Local CLI Agent Bridge (if local backend running and selected)
  * 3. Free Built-In Rules Engine (Deterministic client-side transformation)
  */
+export interface PerceivedMediaContext {
+  assetFilename: string;
+  probeData?: any;
+  transcript?: TranscriptResult | null;
+}
+
+const SPEECH_INTENT_REGEX = /\b(speech|intro|filler|hook|caption|captions|subtitle|subtitles|transcript|word|words|say|said|talk|talking|cut out)\b/i;
+
 export async function executeAiDirective(
   projectId: string,
   prompt: string,
   currentTimeline: TimelineProjectState,
-  onSkillEvent?: (evt: SkillLogEvent) => void
+  onSkillEvent?: (evt: SkillLogEvent) => void,
+  selectedClipId?: string | null
 ): Promise<AiActionResult> {
   const byok = getByokSettings();
   const isOnline = await checkBackendAvailability();
+
+  // ── Primary Path: Unified Backend Brain + Hands (POST /api/agent/execute SSE) ──
+  if (isOnline) {
+    const events: SkillLogEvent[] = [];
+    const engine = byok.provider === "local_cli" ? "cli" : "gemini";
+    const finalEvt = await executeAgentStream(
+      projectId,
+      prompt,
+      selectedClipId,
+      engine,
+      (evt) => {
+        events.push(evt);
+        onSkillEvent?.(evt);
+      }
+    );
+
+    if (finalEvt?.event === "pipeline_complete" && finalEvt.timeline) {
+      return {
+        updatedTimeline: finalEvt.timeline,
+        logMessage: finalEvt.explanation || finalEvt.message || "AI Director applied edits.",
+        actionsTaken: events
+          .filter((e) => e.event === "step_complete" && e.message)
+          .map((e) => ({ type: e.tool || "skill", description: e.message! })),
+        source: "unified_agent",
+        previousTimeline: currentTimeline,
+        skillEvents: events,
+        verifiedAsset: finalEvt.output_asset,
+        contactSheetUrl: finalEvt.contact_sheet_url,
+      };
+    }
+
+    if (finalEvt?.event === "pipeline_error") {
+      throw new Error(finalEvt.error || "Agent pipeline failed");
+    }
+  }
+
   const skillContext = isOnline ? await fetchSkillToolsContext() : null;
 
-  // ── Path 1: In-Browser BYOK API (Gemini, OpenAI, OpenRouter) ──
+  // ── Perceive Before Plan: Probe active clip (+ transcribe if speech/captions mentioned) ──
+  let perceivedContext: PerceivedMediaContext | null = null;
+  if (isOnline) {
+    const activeMediaClip = currentTimeline.clips.find(
+      (c) => (c.type === "video" || c.type === "audio") && c.sourceAsset
+    );
+    if (activeMediaClip?.sourceAsset) {
+      onSkillEvent?.({
+        event: "step_start",
+        phase: "probe",
+        tool: "probe",
+        message: `Perceiving '${activeMediaClip.sourceAsset}' before planning...`,
+      });
+      const probeData = await probeAsset(projectId, activeMediaClip.sourceAsset);
+      let transcript: TranscriptResult | null = null;
+      if (SPEECH_INTENT_REGEX.test(prompt)) {
+        try {
+          transcript = await transcribeAsset(projectId, activeMediaClip.sourceAsset);
+        } catch {
+          transcript = null;
+        }
+      }
+      perceivedContext = {
+        assetFilename: activeMediaClip.sourceAsset,
+        probeData,
+        transcript,
+      };
+      onSkillEvent?.({
+        event: "step_complete",
+        phase: "probe",
+        tool: "probe",
+        success: Boolean(probeData),
+        message: probeData
+          ? `Perceived ${activeMediaClip.sourceAsset} (${probeData.duration ?? "?"}s${
+              transcript?.segments?.length ? `, ${transcript.segments.length} transcript segments` : ""
+            })`
+          : `Using timeline metadata for ${activeMediaClip.sourceAsset}`,
+      });
+    }
+  }
+
+  // ── Path 1: In-Browser BYOK API (Gemini 3.x, OpenAI, Groq, Anthropic, OpenRouter) ──
   if (byok.apiKey && byok.apiKey.trim().length > 5 && byok.provider !== "local_cli") {
     try {
-      const result = await executeByokRequest(prompt, currentTimeline, byok, skillContext);
+      const result = await executeByokRequest(
+        prompt,
+        currentTimeline,
+        byok,
+        skillContext,
+        perceivedContext
+      );
 
-      // If LLM planned a deterministic ffmpeg-skill pipeline and backend is online, execute it!
-      if (isOnline && result.skillPipeline && result.skillPipeline.steps.length > 0) {
+      // If Brain planned a deterministic ffmpeg_pipeline (Hands) and backend is online, execute it!
+      if (isOnline && result.ffmpegPipeline && result.ffmpegPipeline.steps.length > 0) {
         const events: SkillLogEvent[] = [];
         const primaryVideo = currentTimeline.clips.find((c) => c.type === "video" && c.sourceAsset);
-        const sourceAsset = result.skillPipeline.source_asset || primaryVideo?.sourceAsset;
+        const sourceAsset =
+          result.ffmpegPipeline.source_asset ||
+          perceivedContext?.assetFilename ||
+          primaryVideo?.sourceAsset;
 
         const finalEvt = await runSkillPipelineStream(
           projectId,
-          result.skillPipeline.steps,
+          result.ffmpegPipeline.steps,
           sourceAsset,
-          result.skillPipeline.verify_platform,
+          result.ffmpegPipeline.verify_platform,
           (evt) => {
             events.push(evt);
             onSkillEvent?.(evt);
@@ -349,7 +448,7 @@ export async function executeAiDirective(
             result.timeline,
             finalEvt.output_asset,
             primaryVideo?.id,
-            result.skillPipeline.steps.map((s) => s.tool).join("->")
+            result.ffmpegPipeline.steps.map((s) => s.tool).join("->")
           );
           return {
             updatedTimeline: syncedTimeline,
@@ -381,7 +480,7 @@ export async function executeAiDirective(
   // ── Path 2: Local CLI Bridge (If online and configured) ──
   if (isOnline && byok.provider === "local_cli") {
     try {
-      const res = await fetch(`${API_BASE}/api/cli/agent/plan`, {
+      const res = await authFetch(`${API_BASE}/api/cli/agent/plan`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -633,7 +732,7 @@ export function executeBuiltinRule(
         width: 1920,
         height: 1080,
         aspectRatio: "16:9",
-        background: { type: "color", value: "#0F0F0E" },
+        background: { type: "color", value: "#0A0A0A" },
       },
       message: "Built-in Rule: Formatted stage canvas to 16:9 Landscape (1920×1080).",
       actionsTaken,
@@ -752,23 +851,45 @@ async function executeByokRequest(
   prompt: string,
   timeline: TimelineProjectState,
   byok: ByokSettings,
-  skillContext?: SkillToolsContext | null
+  skillContext?: SkillToolsContext | null,
+  perceivedContext?: PerceivedMediaContext | null
 ): Promise<{
   timeline: TimelineProjectState;
   message: string;
   actionsTaken: Array<{ type: string; description: string }>;
-  skillPipeline?: { source_asset?: string; verify_platform?: string; steps: SkillPipelineStep[] };
+  ffmpegPipeline?: {
+    source_asset?: string;
+    verify_platform?: string;
+    steps: Array<SkillPipelineStep & { reason?: string }>;
+  };
 }> {
+  const probeBlock = perceivedContext?.probeData
+    ? `\n\nPROBED ACTIVE MEDIA (${perceivedContext.assetFilename}):\n${JSON.stringify({
+        duration: perceivedContext.probeData.duration,
+        video: perceivedContext.probeData.video,
+        audio: perceivedContext.probeData.audio,
+      })}`
+    : "";
+
+  const transcriptBlock = perceivedContext?.transcript?.segments?.length
+    ? `\n\nTIMESTAMPED TRANSCRIPT (${perceivedContext.assetFilename}):\n${perceivedContext.transcript.segments
+        .slice(0, 60)
+        .map((s) => `[${s.start}s - ${s.end}s] ${s.text}`)
+        .join("\n")}`
+    : "";
+
   const skillToolsBlock = skillContext
     ? `\n\nDETERMINISTIC LOCAL FFMPEG-SKILL TOOLS (Contract-backed, sandboxed):\n${skillContext.tools
         .map((t) => `- ${t.name} (${t.role}): ${t.description} | params: ${Object.keys(t.parameters).join(", ")}`)
-        .join("\n")}\n\nIf the user asks for real media processing (silence removal, loudness normalization, 9:16 crop/reframe, caption burning, stabilization, audio cleanup, platform export), include a "skill_pipeline" object:\n"skill_pipeline": { "source_asset": "<filename>", "verify_platform": "reels|youtube|tiktok|null", "steps": [{ "tool": "<tool_name>", "args": { ... } }] }`
+        .join("\n")}\n\nDUAL OUTPUT CONTRACT:
+- For real media processing (cut, silence removal, join, fit 9:16, loudness normalization, audio cleanup, caption burning, platform export), return "ffmpeg_pipeline": { "source_asset": "<filename>", "verify_platform": "reels|youtube|tiktok|null", "steps": [{ "tool": "<tool_name>", "args": { ... }, "reason": "..." }] }.
+- For editable on-screen T0 captions or text overlays, return "timeline_mutations": [{ "start": 0.0, "end": 3.0, "text": "...", "style": { "fontSize": 36, "color": "#FFFFFF", "fontFamily": "Mona Sans, sans-serif" } }].`
     : "";
 
-  const systemPrompt = `You are an AI video director assistant. The user wants to modify their video timeline.
+  const systemPrompt = `You are KINO's AI Video Director (the planning Brain). Plan edits using real probed media telemetry and contract-backed ffmpeg-skill tools.
 Current timeline metadata: duration=${timeline.duration}s, width=${timeline.width}, height=${timeline.height}, aspectRatio=${timeline.aspectRatio}, totalClips=${timeline.clips.length}.
 Existing clips summary:
-${timeline.clips.map((c, i) => `[Clip ${i + 1}] id=${c.id}, name="${c.name}", type=${c.type}, sourceAsset="${c.sourceAsset || ""}", start=${c.start}s, dur=${c.duration}s, track=${c.trackIndex}`).join("\n")}${skillToolsBlock}
+${timeline.clips.map((c, i) => `[Clip ${i + 1}] id=${c.id}, name="${c.name}", type=${c.type}, sourceAsset="${c.sourceAsset || ""}", start=${c.start}s, dur=${c.duration}s, track=${c.trackIndex}`).join("\n")}${probeBlock}${transcriptBlock}${skillToolsBlock}
 
 Respond ONLY with a JSON object conforming to this schema:
 {
@@ -914,7 +1035,7 @@ Respond ONLY with a JSON object conforming to this schema:
     rawResponse = textBlock.text || "";
   } else {
     // OpenRouter fallback
-    const model = byok.model || "google/gemini-2.5-flash";
+    const model = byok.model || "google/gemini-3.5-flash-lite";
     const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: {
@@ -1103,11 +1224,43 @@ Respond ONLY with a JSON object conforming to this schema:
     }
   }
 
+  if (Array.isArray(parsed.timeline_mutations)) {
+    for (const mut of parsed.timeline_mutations) {
+      if (!mut?.text) continue;
+      const start = Number(mut.start ?? 0);
+      const end = Number(mut.end ?? start + 3.0);
+      const duration = Math.max(0.5, Math.round((end - start) * 100) / 100);
+      nextClips.push({
+        id: `ai-mut-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        name: mut.text.slice(0, 32),
+        type: "text",
+        start,
+        duration,
+        trackIndex: 0,
+        text: mut.text,
+        transform: { x: 0, y: 28, width: 85, height: 18, scale: 1, rotation: 0, opacity: 1 },
+        style: {
+          fontSize: mut.style?.fontSize || 34,
+          color: mut.style?.color || "#F3F4F6",
+          fontFamily: mut.style?.fontFamily || "Mona Sans, sans-serif",
+          fontWeight: mut.style?.fontWeight || 700,
+          textAlign: "center",
+          shadow: mut.style?.shadow || "0 2px 12px rgba(0,0,0,0.75)",
+        },
+        animation: { in: "pop", out: "fade", duration: 0.35 },
+      });
+      actionsTaken.push({
+        type: "timeline_mutation",
+        description: `Added T0 overlay "${mut.text}" (${start.toFixed(1)}s to ${end.toFixed(1)}s)`,
+      });
+    }
+  }
+
   nextTimeline.clips = nextClips;
   return {
     timeline: nextTimeline,
     message: parsed.summary || "AI Director updated the composition successfully.",
     actionsTaken,
-    skillPipeline: parsed.skill_pipeline,
+    ffmpegPipeline: parsed.ffmpeg_pipeline || parsed.skill_pipeline,
   };
 }

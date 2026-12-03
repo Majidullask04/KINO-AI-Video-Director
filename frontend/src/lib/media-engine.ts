@@ -268,7 +268,7 @@ export function createStarterComposition(): TimelineProjectState {
       trackIndex: 0,
       text: "KINO AI VIDEO DIRECTOR",
       transform: { x: 0, y: 0, width: 90, height: 20, scale: 1, rotation: 0, opacity: 1 },
-      style: { fontSize: 56, color: "#34D399", fontWeight: 800, fontFamily: "Inter, sans-serif", textAlign: "center", shadow: "0 4px 30px rgba(52,211,153,0.45)" },
+      style: { fontSize: 56, color: "#E29224", fontWeight: 800, fontFamily: "Inter, sans-serif", textAlign: "center", shadow: "0 4px 30px rgba(226,146,36,0.45)" },
       animation: { in: "pop", out: "fade", duration: 0.45 },
     },
     {
@@ -285,7 +285,7 @@ export function createStarterComposition(): TimelineProjectState {
     },
     {
       id: `clip-cta-${now}`,
-      name: "Mint CTA Badge",
+      name: "Amber CTA Badge",
       type: "text",
       start: 7.5,
       duration: 4.5,

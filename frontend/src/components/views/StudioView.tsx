@@ -1,9 +1,11 @@
 "use client";
 
+import { authFetch } from "@/lib/auth-fetch";
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
   Search,
   Plus,
+  Cpu,
   Home as HomeIcon,
   Palette,
   Folder,
@@ -85,6 +87,9 @@ import { API_BASE } from "@/utils/media";
 import {
   getTimeline,
   saveTimeline,
+  undoTimelineRemote,
+  redoTimelineRemote,
+  fetchChatMessagesRemote,
   checkBackendAvailability,
   listAssets,
   saveAsset,
@@ -113,6 +118,7 @@ import {
   runSkillPipelineStream,
   cancelSkillJob,
   generateVisualLook,
+  saveBackendSettings,
   applyVerifiedAssetToTimeline,
   QuickSkillPreset,
   SkillDoctorReport,
@@ -242,7 +248,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const [storyboardContent, setStoryboardContent] = useState<string>("");
   const [isSavingStoryboard, setIsSavingStoryboard] = useState<boolean>(false);
   const [storyboardSubTab, setStoryboardSubTab] = useState<"beats" | "brand" | "dom">("beats");
-  const [frameContent, setFrameContent] = useState<string>("# BRAND KIT & DESIGN TOKENS\n\n--primary: #34D399 (Mint Glow)\n--accent: #FBBF24 (Amber Serif)\n--bg-canvas: #0F0F0E\n--font-display: 'Playfair Display', serif\n--font-body: Inter, sans-serif\n--shadow: 0 0 24px rgba(251, 191, 36, 0.5)\n");
+  const [frameContent, setFrameContent] = useState<string>("# BRAND KIT & DESIGN TOKENS\n\n--primary: #E29224 (Amber Glow)\n--accent: #FBBF24 (Amber Serif)\n--bg-canvas: #0A0A0A\n--font-display: 'Playfair Display', serif\n--font-body: Inter, sans-serif\n--shadow: 0 0 24px rgba(251, 191, 36, 0.5)\n");
   const [isSavingFrame, setIsSavingFrame] = useState<boolean>(false);
   const [copiedHtml, setCopiedHtml] = useState<boolean>(false);
 
@@ -293,19 +299,44 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const selectedClip = timelineState?.clips.find((c) => c.id === selectedClipId) || null;
 
   // FFmpeg-Skill Engine State
+  const [leftPanelTab, setLeftPanelTab] = useState<"chat" | "skills">("chat");
+  const [showQuickDirectives, setShowQuickDirectives] = useState<boolean>(true);
   const [doctorReport, setDoctorReport] = useState<SkillDoctorReport | null>(null);
+  const [isCheckingDoctor, setIsCheckingDoctor] = useState<boolean>(false);
   const [skillLogs, setSkillLogs] = useState<SkillLogEvent[]>([]);
   const [isRunningSkill, setIsRunningSkill] = useState<boolean>(false);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [lookSheetUrl, setLookSheetUrl] = useState<string | null>(null);
   const [isGeneratingLook, setIsGeneratingLook] = useState<boolean>(false);
 
+  const handleRetryDoctor = useCallback(async () => {
+    setIsCheckingDoctor(true);
+    try {
+      const online = await checkBackendAvailability();
+      setIsBackendOnline(online);
+      if (online) {
+        const rep = await fetchSkillDoctor(true);
+        setDoctorReport(rep);
+      } else {
+        setDoctorReport({ ok: false, error: "Local Worker Offline" });
+      }
+    } finally {
+      setIsCheckingDoctor(false);
+    }
+  }, []);
+
   // ── 1. Initial Load & Sync ──
   useEffect(() => {
+    setIsCheckingDoctor(true);
     checkBackendAvailability().then((online) => {
       setIsBackendOnline(online);
       if (online) {
-        fetchSkillDoctor().then(setDoctorReport);
+        fetchSkillDoctor()
+          .then(setDoctorReport)
+          .finally(() => setIsCheckingDoctor(false));
+      } else {
+        setDoctorReport({ ok: false, error: "Local Worker Offline" });
+        setIsCheckingDoctor(false);
       }
     });
     const savedByok = getByokSettings();
@@ -318,6 +349,17 @@ export const StudioView: React.FC<StudioViewProps> = ({
       loadProjectTimeline(activeProject.id);
       loadAssetsList();
       loadStoryboardFile();
+      fetchChatMessagesRemote(activeProject.id).then((msgs) => {
+        if (msgs.length > 0) {
+          setAgentMessages(
+            msgs.map((m: any) => ({
+              id: `db-${m.id}`,
+              sender: m.role === "user" ? "user" : "agent",
+              text: m.content,
+            }))
+          );
+        }
+      });
     }
   }, [activeProject?.id]);
 
@@ -394,13 +436,27 @@ export const StudioView: React.FC<StudioViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timelineState, activeProject?.id]);
 
-  const handleUndo = useCallback(() => {
+  const handleUndo = useCallback(async () => {
+    if (isBackendOnline && activeProject) {
+      const res = await undoTimelineRemote(activeProject.id);
+      if (res.changed && res.timeline) {
+        storeSetTimeline(res.timeline, { recordUndo: false });
+        return;
+      }
+    }
     storeUndo();
-  }, [storeUndo]);
+  }, [storeUndo, isBackendOnline, activeProject, storeSetTimeline]);
 
-  const handleRedo = useCallback(() => {
+  const handleRedo = useCallback(async () => {
+    if (isBackendOnline && activeProject) {
+      const res = await redoTimelineRemote(activeProject.id);
+      if (res.changed && res.timeline) {
+        storeSetTimeline(res.timeline, { recordUndo: false });
+        return;
+      }
+    }
     storeRedo();
-  }, [storeRedo]);
+  }, [storeRedo, isBackendOnline, activeProject, storeSetTimeline]);
 
   const handleUpdateSelectedClip = (updates: Partial<TimelineClip>) => {
     const { timeline, playback } = useStudioStore.getState();
@@ -740,13 +796,25 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
     try {
       const prevTimeline = timelineState;
-      const result = await executeAiDirective(activeProject.id, prompt, timelineState, (evt) => {
-        if (evt.job_id) setActiveJobId(evt.job_id);
-        setSkillLogs((prev) => [...prev, evt]);
-      });
-      await handleUpdateTimeline(result.updatedTimeline);
+      const result = await executeAiDirective(
+        activeProject.id,
+        prompt,
+        timelineState,
+        (evt) => {
+          if (evt.job_id) setActiveJobId(evt.job_id);
+          setSkillLogs((prev) => [...prev, evt]);
+        },
+        selectedClipId
+      );
+      await handleUpdateTimeline(result.updatedTimeline, result.source !== "unified_agent");
       if (result.verifiedAsset) {
         await loadAssetsList();
+      }
+      if (result.contactSheetUrl) {
+        const fullSheet = result.contactSheetUrl.startsWith("http")
+          ? result.contactSheetUrl
+          : `${API_BASE}${result.contactSheetUrl}`;
+        setLookSheetUrl(`${fullSheet}?t=${Date.now()}`);
       }
 
       const agentReply: AgentLogMessage = {
@@ -886,6 +954,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
         };
         setByokState(updated);
         saveByokSettings(updated);
+        saveBackendSettings({
+          [`${updated.provider}_api_key`]: updated.apiKey,
+          active_provider: updated.provider,
+          active_model: updated.model || "gemini-3.8-flash",
+        });
         setTimeout(() => {
           setIsByokModalOpen(false);
           setByokStatusText("");
@@ -928,7 +1001,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
           setIsExporting(false);
         }, 1200);
       } else {
-        const res = await fetch(`${API_BASE}/api/cli/hyperframes/render`, {
+        const res = await authFetch(`${API_BASE}/api/cli/hyperframes/render`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ project_id: activeProject.id, output_filename: "output.mp4" }),
@@ -976,7 +1049,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       );
       zip.file("STORYBOARD.md", storyboardContent || "# STORYBOARD\nAuto-generated scene beats.");
       zip.file("SCRIPT.md", "# SCRIPT & TIMED VOICEOVER\n");
-      zip.file("frame.md", frameContent || "# BRAND KIT & DESIGN TOKENS\n--primary: #34D399\n--font: Inter, 'Playfair Display'");
+      zip.file("frame.md", frameContent || "# BRAND KIT & DESIGN TOKENS\n--primary: #E29224\n--font: Inter, 'Playfair Display'");
       zip.file(
         "render.sh",
         `#!/usr/bin/env bash\necho "🎬 Rendering HyperFrames composition locally..."\nnpx hyperframes check --json\nnpx hyperframes render\n`
@@ -1048,7 +1121,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         trackIndex: 0,
         text: "KINO DIRECTOR — Studio Mode",
         transform: { x: -25, y: 36, width: 45, height: 12, scale: 1, rotation: 0, opacity: 1 },
-        style: { fontSize: 20, color: "#34D399", backgroundColor: "#181817", fontWeight: 600, fontFamily: "Inter, sans-serif", textAlign: "left" },
+        style: { fontSize: 20, color: "#E29224", backgroundColor: "#181817", fontWeight: 600, fontFamily: "Inter, sans-serif", textAlign: "left" },
         animation: { in: "slide-up", out: "fade", duration: 0.4 },
       };
     } else {
@@ -1061,7 +1134,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         trackIndex: 0,
         text: "100% FREE · NO KEY NEEDED",
         transform: { x: 0, y: -38, width: 40, height: 10, scale: 1, rotation: 0, opacity: 1 },
-        style: { fontSize: 18, color: "#000000", backgroundColor: "#34D399", fontWeight: 800, fontFamily: "Inter, sans-serif", textAlign: "center" },
+        style: { fontSize: 18, color: "#000000", backgroundColor: "#E29224", fontWeight: 800, fontFamily: "Inter, sans-serif", textAlign: "center" },
         animation: { in: "pop", out: "fade", duration: 0.3 },
       };
     }
@@ -1107,6 +1180,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     const newDuration = Math.max(timelineState.duration, currentTime + (asset.duration || 4.0));
     handleUpdateTimeline({ ...timelineState, duration: newDuration, clips: nextClips });
     storeSelectClip(clipId);
+    handleSeek(newClip.start);
   };
 
   const handleDeleteAsset = async (assetIdOrFilename: string) => {
@@ -1148,8 +1222,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={`w-full h-screen bg-[#0F0F0E] p-3 flex flex-col text-[#F4F4F2] overflow-hidden select-none transition-colors ${
-        isDragOverStage ? "ring-2 ring-[#34D399]/60" : ""
+      className={`w-full h-screen bg-paper p-3 flex flex-col text-ink overflow-hidden select-none transition-colors ${
+        isDragOverStage ? "ring-2 ring-accent/60" : ""
       }`}
     >
       {/* Hidden Universal File Upload Input */}
@@ -1172,12 +1246,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
         <div className="flex items-center gap-2 text-xs">
           <button
             onClick={onGoHome}
-            className="flex items-center gap-1 text-[#9E9E98] hover:text-white px-2 py-1 rounded-lg hover:bg-white/[0.04] transition-colors"
+            className="flex items-center gap-1 text-muted hover:text-ink px-2 py-1 rounded-lg hover:bg-white/[0.04] transition-colors"
           >
             <ChevronLeft size={14} />
             <span className="font-medium">Home</span>
           </button>
-          <span className="text-[#686863]">/</span>
+          <span className="text-muted">/</span>
 
           {isEditingTitle ? (
             <input
@@ -1196,15 +1270,15 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 }
               }}
               autoFocus
-              className="bg-[#222220] border border-white/10 rounded-lg px-2 py-0.5 text-xs text-white outline-none font-semibold"
+              className="bg-paper-3 border border-rule rounded-lg px-2 py-0.5 text-xs text-ink outline-none font-semibold"
             />
           ) : (
             <div
               onClick={() => setIsEditingTitle(true)}
-              className="flex items-center gap-1.5 font-semibold text-white hover:bg-white/[0.04] px-2 py-1 rounded-lg cursor-pointer group"
+              className="flex items-center gap-1.5 font-semibold text-ink hover:bg-white/[0.04] px-2 py-1 rounded-lg cursor-pointer group"
             >
               <span>{titleInput || "Untitled"}</span>
-              <Pencil size={11} className="text-[#686863] group-hover:text-white transition-colors" />
+              <Pencil size={11} className="text-muted group-hover:text-ink transition-colors" />
             </div>
           )}
         </div>
@@ -1214,23 +1288,35 @@ export const StudioView: React.FC<StudioViewProps> = ({
           <BrandLogo />
         </div>
 
-        {/* Right: Engine Status, Checkpoints, BYOK, Export */}
+        {/* Right: Engine Status, CLI Drawer, Checkpoints, BYOK, Export */}
         <div className="flex items-center gap-2">
-          {/* Status Badge */}
+          {/* Unified Status Badge */}
           <div
             className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono border ${
               isBackendOnline
-                ? "bg-emerald-950/60 text-[#34D399] border-emerald-500/30"
-                : "bg-white/5 text-[#9E9E98] border-white/10"
+                ? "bg-accent/10 text-accent border-accent/30"
+                : "bg-paper-3 text-muted border-rule"
             }`}
           >
             <span
               className={`w-1.5 h-1.5 rounded-full ${
-                isBackendOnline ? "bg-[#34D399] animate-pulse" : "bg-[#9E9E98]"
+                isBackendOnline ? "bg-accent" : "bg-[#9CA3AF]"
               }`}
             />
             <span>{isBackendOnline ? "CLI Engine Online" : "Browser Mode (Free)"}</span>
           </div>
+
+          {/* Docked CLI & Autonomous Plans Trigger */}
+          {onOpenTerminal && (
+            <button
+              onClick={onOpenTerminal}
+              className="pill-dark text-xs py-1 px-3 flex items-center gap-1.5"
+              title="Open Autonomous Plan & Host CLI Drawer"
+            >
+              <Terminal size={12} className="text-accent" />
+              <span>CLI &amp; Plans</span>
+            </button>
+          )}
 
           {/* AI Keys Pill */}
           <button
@@ -1238,7 +1324,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
             className="pill-dark text-xs py-1 px-3 flex items-center gap-1.5"
             title="Configure AI API Keys (Gemini, OpenAI)"
           >
-            <Key size={12} className="text-[#34D399]" />
+            <Key size={12} className="text-accent" />
             <span>{byokSettings.apiKey ? "AI Keys Active" : "AI Keys"}</span>
           </button>
 
@@ -1257,7 +1343,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
             onClick={() => setIsExportModalOpen(true)}
             className="pill-white text-xs px-4 py-1.5 font-medium flex items-center gap-1.5 shadow-md"
           >
-            <Upload size={13} className="text-black" />
+            <Upload size={13} className="text-accent-ink" />
             <span>Export Video</span>
           </button>
         </div>
@@ -1266,19 +1352,19 @@ export const StudioView: React.FC<StudioViewProps> = ({
       {/* ── Main Workspace: Far-Left Icon Rail + 3 Islands ── */}
       <div className="flex-1 flex gap-3 min-h-0 overflow-hidden pt-1">
         {/* Slim Left Navigation Rail (w-11) */}
-        <aside className="w-11 bg-[#181817] border border-white/[0.07] rounded-2xl flex flex-col items-center justify-between py-3 shrink-0">
+        <aside className="w-11 bg-paper-2 border border-rule rounded-sm flex flex-col items-center justify-between py-3 shrink-0">
           <div className="flex flex-col items-center gap-1">
             <button
               onClick={() => onGoHome && onGoHome()}
-              className="w-8 h-8 rounded-xl hover:bg-white/[0.06] text-[#9E9E98] hover:text-white flex items-center justify-center transition-colors"
+              className="w-8 h-8 rounded-sm hover:bg-white/[0.06] text-muted hover:text-ink flex items-center justify-center transition-colors"
               title="Home"
             >
               <HomeIcon size={15} />
             </button>
             <button
               onClick={() => setIsLeftCollapsed(!isLeftCollapsed)}
-              className={`w-8 h-8 rounded-xl flex items-center justify-center transition-colors ${
-                !isLeftCollapsed ? "bg-white/[0.08] text-[#34D399]" : "text-[#9E9E98] hover:text-white"
+              className={`w-8 h-8 rounded-sm flex items-center justify-center transition-colors ${
+                !isLeftCollapsed ? "bg-white/[0.08] text-accent" : "text-muted hover:text-ink"
               }`}
               title={isLeftCollapsed ? "Show AI Director" : "Hide AI Director"}
             >
@@ -1286,7 +1372,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
             </button>
             <button
               onClick={onOpenTerminal}
-              className="w-8 h-8 rounded-xl hover:bg-white/[0.06] text-[#9E9E98] hover:text-white flex items-center justify-center transition-colors"
+              className="w-8 h-8 rounded-sm hover:bg-white/[0.06] text-muted hover:text-ink flex items-center justify-center transition-colors"
               title="Host Terminal"
             >
               <Terminal size={15} />
@@ -1296,14 +1382,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
           <div className="flex flex-col items-center gap-1">
             <button
               onClick={() => setIsBrandKitOpen(true)}
-              className="w-8 h-8 rounded-xl hover:bg-white/[0.06] text-[#9E9E98] hover:text-white flex items-center justify-center transition-colors"
+              className="w-8 h-8 rounded-sm hover:bg-white/[0.06] text-muted hover:text-ink flex items-center justify-center transition-colors"
               title="Brand Kits"
             >
               <Palette size={15} />
             </button>
             <button
               onClick={() => setIsSettingsOpen(true)}
-              className="w-8 h-8 rounded-xl hover:bg-white/[0.06] text-[#9E9E98] hover:text-white flex items-center justify-center transition-colors"
+              className="w-8 h-8 rounded-sm hover:bg-white/[0.06] text-muted hover:text-ink flex items-center justify-center transition-colors"
               title="Settings"
             >
               <Settings size={15} />
@@ -1313,161 +1399,188 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
         {/* ── 3-Island Layout Workspace ── */}
         <div className="flex-1 flex gap-3 min-w-0 overflow-hidden">
-          {/* A. Left Island: AI Director (Collapsible, w-[320px]) */}
+          {/* A. Left Island: AI Director & Skills (Collapsible, w-[332px]) */}
           {!isLeftCollapsed && (
-            <div className="w-[320px] bg-[#181817] border border-white/[0.07] rounded-2xl flex flex-col justify-between shrink-0 overflow-hidden shadow-xl">
-              {/* Header: Hide Button + Agent Selector */}
-              <div className="px-3 py-2.5 border-b border-white/[0.06] flex items-center justify-between bg-[#181817] shrink-0">
-                <div className="flex items-center gap-1.5">
-                  <div className="flex items-center bg-[#222220] rounded-xl px-2.5 py-1 border border-white/5 gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#34D399]" />
+            <div className="w-[332px] bg-paper-2 border border-rule rounded-sm flex flex-col justify-between shrink-0 overflow-hidden shadow-xl">
+              {/* Header: Hide Button + Agent Selector + 2-Tab Switcher */}
+              <div className="px-3 pt-2.5 pb-2 border-b border-rule bg-paper-2 shrink-0 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center bg-paper-3 rounded-sm px-2.5 py-1 border border-rule gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-accent" />
                     <select
                       value={selectedAgent}
                       onChange={(e) => setSelectedAgent(e.target.value)}
-                      className="bg-transparent text-xs text-white font-medium outline-none cursor-pointer"
+                      className="bg-transparent text-xs text-ink font-medium outline-none cursor-pointer"
                     >
-                      <option value="gemini" className="bg-[#181817]">Google Gemini API</option>
-                      <option value="openai" className="bg-[#181817]">OpenAI (GPT-4o)</option>
-                      <option value="rules" className="bg-[#181817]">Free Offline Rules</option>
-                      <option value="local_cli" className="bg-[#181817]">Local CLI Bridge</option>
+                      <option value="gemini" className="bg-paper-2">Google Gemini API</option>
+                      <option value="openai" className="bg-paper-2">OpenAI (GPT-4o)</option>
+                      <option value="rules" className="bg-paper-2">Free Offline Rules</option>
+                      <option value="local_cli" className="bg-paper-2">Local CLI Bridge</option>
                     </select>
                   </div>
+
+                  <button
+                    onClick={() => setIsLeftCollapsed(true)}
+                    className="text-xs text-muted hover:text-ink flex items-center gap-1 bg-paper-3 px-2 py-1 rounded-lg border border-rule transition-colors"
+                    title="Hide AI panel for full manual editing"
+                  >
+                    <span>Hide</span>
+                  </button>
                 </div>
 
-                <button
-                  onClick={() => setIsLeftCollapsed(true)}
-                  className="text-xs text-[#9E9E98] hover:text-white flex items-center gap-1 bg-[#222220] px-2 py-1 rounded-lg border border-white/5 transition-colors"
-                  title="Hide AI panel for full manual editing"
-                >
-                  <span>&lt; Hide AI</span>
-                </button>
+                {/* 2-Tab Switcher: AI Director | Skills (42) */}
+                <div className="grid grid-cols-2 gap-1 bg-paper-3 p-1 rounded-sm border border-rule">
+                  <button
+                    type="button"
+                    onClick={() => setLeftPanelTab("chat")}
+                    className={`py-1.5 text-xs font-medium rounded-lg flex items-center justify-center gap-1.5 transition-colors ${
+                      leftPanelTab === "chat"
+                        ? "bg-paper-2 text-ink border border-rule shadow-sm"
+                        : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    <Sparkles size={12} className={leftPanelTab === "chat" ? "text-accent" : ""} />
+                    <span>AI Director</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLeftPanelTab("skills")}
+                    className={`py-1.5 text-xs font-medium rounded-lg flex items-center justify-center gap-1.5 transition-colors ${
+                      leftPanelTab === "skills"
+                        ? "bg-paper-2 text-ink border border-rule shadow-sm"
+                        : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    <Cpu size={12} className={leftPanelTab === "skills" ? "text-accent" : ""} />
+                    <span>Skills (42)</span>
+                  </button>
+                </div>
               </div>
 
-              {/* Chat Log & Quick Directives */}
-              <div className="flex-1 p-3 overflow-y-auto space-y-2.5">
-                {/* Deterministic FFmpeg-Skill Engine & Probe -> Edit -> Verify Log */}
-                <AgenticSkillsPanel
-                  isBackendOnline={isBackendOnline}
-                  doctorReport={doctorReport}
-                  isRunningSkill={isRunningSkill}
-                  activeJobId={activeJobId}
-                  skillLogs={skillLogs}
-                  hasSourceAsset={Boolean(
-                    timelineState?.clips.some((c) => (c.type === "video" || c.type === "audio") && c.sourceAsset)
-                  )}
-                  lookSheetUrl={lookSheetUrl}
-                  isGeneratingLook={isGeneratingLook}
-                  onRunQuickSkill={handleRunQuickSkill}
-                  onGenerateLook={handleGenerateLook}
-                  onCancelSkill={handleCancelSkill}
-                  onClearLogs={() => setSkillLogs([])}
-                />
-
-                {/* 100% Free Quick Directives Palette */}
-                <div className="bg-[#222220]/60 border border-white/5 rounded-xl p-2.5 space-y-1.5">
-                  <div className="text-[10px] font-mono text-[#686863] uppercase tracking-wider flex items-center justify-between">
-                    <span>Quick Directives (100% Free)</span>
-                    <Sparkles size={11} className="text-[#34D399]" />
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      onClick={() => handleAgentSubmit("Split video into 2.5s pacing cuts with dynamic rhythm.")}
-                      className="text-left text-[11px] p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-300 transition-colors"
-                    >
-                      ✂️ Auto-Split 2.5s
-                    </button>
-                    <button
-                      onClick={() => handleAgentSubmit("Add Amber Serif Glow Captions across the reel.")}
-                      className="text-left text-[11px] p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-300 transition-colors"
-                    >
-                      ✨ Amber Captions
-                    </button>
-                    <button
-                      onClick={() => handleAgentSubmit("Cut silent gaps and remove silent pauses from audio and video clips.")}
-                      className="text-left text-[11px] p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-300 transition-colors"
-                    >
-                      🔇 Cut Silent Gaps
-                    </button>
-                    <button
-                      onClick={() => handleAgentSubmit("Snap video cuts to musical audio beat transients.")}
-                      className="text-left text-[11px] p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-300 transition-colors"
-                    >
-                      🎵 Snap to Beats
-                    </button>
-                    <button
-                      onClick={() => handleAgentSubmit("Format composition to 9:16 vertical TikTok/Reels.")}
-                      className="text-left text-[11px] p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-300 transition-colors"
-                    >
-                      📱 9:16 Vertical
-                    </button>
-                    <button
-                      onClick={() => handleAgentSubmit("Format composition to 16:9 landscape YouTube.")}
-                      className="text-left text-[11px] p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-300 transition-colors"
-                    >
-                      🖥️ 16:9 Landscape
-                    </button>
-                  </div>
-                </div>
-
-                {/* Message Log */}
-                {agentMessages.map((msg) => (
-                  <div key={msg.id} className="space-y-1.5">
-                    {msg.sender === "system" && (
-                      <div className="text-[10px] text-[#686863] text-center font-mono py-1">
-                        {msg.text}
-                      </div>
+              {leftPanelTab === "skills" ? (
+                <div className="flex-1 p-3 overflow-y-auto">
+                  <AgenticSkillsPanel
+                    isBackendOnline={isBackendOnline}
+                    doctorReport={doctorReport}
+                    isCheckingDoctor={isCheckingDoctor}
+                    isRunningSkill={isRunningSkill}
+                    activeJobId={activeJobId}
+                    skillLogs={skillLogs}
+                    hasSourceAsset={Boolean(
+                      timelineState?.clips.some((c) => (c.type === "video" || c.type === "audio") && c.sourceAsset)
                     )}
-                    {msg.sender === "agent" && (
-                      <div className="bg-[#222220]/40 border border-white/5 p-2.5 rounded-xl space-y-1.5">
-                        <div className="flex items-center justify-between text-[10px] font-mono text-[#34D399]">
-                          <span>{msg.durationText || "Director Action"}</span>
+                    lookSheetUrl={lookSheetUrl}
+                    isGeneratingLook={isGeneratingLook}
+                    onRunQuickSkill={handleRunQuickSkill}
+                    onGenerateLook={handleGenerateLook}
+                    onRetryDoctor={handleRetryDoctor}
+                    onCancelSkill={handleCancelSkill}
+                    onClearLogs={() => setSkillLogs([])}
+                  />
+                </div>
+              ) : (
+                <>
+                  {/* Tab 1: Full-Height Chat Log + Collapsible 4-Chip Quick Actions */}
+                  <div className="flex-1 p-3 overflow-y-auto space-y-2.5">
+                    <div className="bg-paper-3 border border-rule rounded-sm p-2 space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowQuickDirectives((v) => !v)}
+                        className="w-full flex items-center justify-between text-[10px] font-mono text-muted hover:text-ink font-medium px-1"
+                      >
+                        <span>Quick Actions</span>
+                        <ChevronDown
+                          size={12}
+                          className={`transition-transform ${showQuickDirectives ? "rotate-180" : ""}`}
+                        />
+                      </button>
+                      {showQuickDirectives && (
+                        <div className="grid grid-cols-2 gap-1.5 pt-1">
+                          <button
+                            onClick={() => handleAgentSubmit("Split video into 2.5s pacing cuts with dynamic rhythm.")}
+                            className="text-left text-[11px] px-2 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-ink border border-rule transition-colors"
+                          >
+                            Auto-Split 2.5s
+                          </button>
+                          <button
+                            onClick={() => handleAgentSubmit("Add Amber Serif Glow Captions across the reel.")}
+                            className="text-left text-[11px] px-2 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-ink border border-rule transition-colors"
+                          >
+                            Amber Captions
+                          </button>
+                          <button
+                            onClick={() => handleAgentSubmit("Snap video cuts to musical audio beat transients.")}
+                            className="text-left text-[11px] px-2 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-ink border border-rule transition-colors"
+                          >
+                            Snap to Beats
+                          </button>
+                          <button
+                            onClick={() => handleAgentSubmit("Format composition to 9:16 vertical TikTok/Reels.")}
+                            className="text-left text-[11px] px-2 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-ink border border-rule transition-colors"
+                          >
+                            9:16 Vertical
+                          </button>
                         </div>
-                        <p className="text-xs text-[#F4F4F2] leading-relaxed">{msg.text}</p>
+                      )}
+                    </div>
 
-                        {/* Structured Actions Taken */}
-                        {msg.actionsTaken && msg.actionsTaken.length > 0 && (
-                          <div className="pt-1 space-y-1 border-t border-white/5">
-                            {msg.actionsTaken.map((act, idx) => (
-                              <div key={idx} className="text-[10px] text-zinc-300 flex items-center gap-1.5 font-mono">
-                                <Check size={10} className="text-[#34D399] shrink-0" />
-                                <span>{act.description}</span>
-                              </div>
-                            ))}
+                    {/* Message Log */}
+                    {agentMessages.map((msg) => (
+                      <div key={msg.id} className="space-y-1.5">
+                        {msg.sender === "system" && (
+                          <div className="text-[11px] text-muted text-center font-mono py-1">
+                            {msg.text}
                           </div>
                         )}
+                        {msg.sender === "agent" && (
+                          <div className="bg-paper-3 border border-rule p-2.5 rounded-sm space-y-1.5">
+                            <div className="flex items-center justify-between text-[10px] font-mono text-accent">
+                              <span>{msg.durationText || "Director Action"}</span>
+                            </div>
+                            <p className="text-xs text-ink leading-relaxed">{msg.text}</p>
 
-                        {/* Revert This AI Edit Button */}
-                        {msg.previousTimeline && (
-                          <button
-                            onClick={() => handleUpdateTimeline(msg.previousTimeline!)}
-                            className="mt-1.5 text-[10px] font-mono text-zinc-400 hover:text-amber-300 flex items-center gap-1 bg-white/5 hover:bg-white/10 px-2 py-1 rounded-lg transition-colors border border-white/5"
-                            title="Revert timeline back to state before this edit"
-                          >
-                            <RotateCcw size={10} />
-                            <span>Revert This AI Edit</span>
-                          </button>
+                            {msg.actionsTaken && msg.actionsTaken.length > 0 && (
+                              <div className="pt-1 space-y-1 border-t border-rule">
+                                {msg.actionsTaken.map((act, idx) => (
+                                  <div key={idx} className="text-[10px] text-muted flex items-center gap-1.5 font-mono">
+                                    <Check size={10} className="text-accent shrink-0" />
+                                    <span>{act.description}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {msg.previousTimeline && (
+                              <button
+                                onClick={() => handleUpdateTimeline(msg.previousTimeline!)}
+                                className="mt-1.5 text-[10px] font-mono text-muted hover:text-warning flex items-center gap-1 bg-white/5 hover:bg-white/10 px-2 py-1 rounded-lg transition-colors border border-rule"
+                                title="Revert timeline back to state before this edit"
+                              >
+                                <RotateCcw size={10} />
+                                <span>Revert This AI Edit</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        {msg.sender === "user" && (
+                          <div className="bg-paper-3 border border-rule-2 p-2.5 rounded-sm text-xs text-ink ml-4">
+                            {msg.text}
+                          </div>
                         )}
                       </div>
-                    )}
-                    {msg.sender === "user" && (
-                      <div className="bg-[#222220] border border-white/10 p-2.5 rounded-xl text-xs text-white ml-4">
-                        {msg.text}
-                      </div>
-                    )}
-                  </div>
-                ))}
+                    ))}
 
                 {isAgentBusy && (
-                  <div className="flex items-center gap-2 text-xs text-[#34D399] bg-[#222220]/60 p-2.5 rounded-xl border border-white/5">
-                    <RefreshCw size={13} className="animate-spin text-[#34D399]" />
+                  <div className="flex items-center gap-2 text-xs text-accent bg-paper-3 p-2.5 rounded-sm border border-rule">
+                    <RefreshCw size={13} className="animate-spin text-accent" />
                     <span>AI Director applying changes...</span>
                   </div>
                 )}
               </div>
 
               {/* Chat Input Box with Upload (+) Trigger */}
-              <div className="p-2.5 border-t border-white/[0.06] bg-[#181817]">
-                <div className="bg-[#222220] border border-white/10 rounded-xl p-2.5 space-y-1.5 focus-within:border-white/20 transition-colors">
+              <div className="p-2.5 border-t border-rule bg-paper-2">
+                <div className="bg-paper-3 border border-rule rounded-sm p-2.5 space-y-1.5 focus-within:border-white/[0.16] transition-colors">
                   <textarea
                     value={agentInput}
                     onChange={(e) => setAgentInput(e.target.value)}
@@ -1479,22 +1592,22 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     }}
                     placeholder="Ask AI Director to cut, restyle, or retitle..."
                     rows={2}
-                    className="w-full bg-transparent text-xs text-[#F4F4F2] placeholder-[#686863] resize-none outline-none leading-relaxed"
+                    className="w-full bg-transparent text-xs text-ink placeholder-muted resize-none outline-none leading-relaxed"
                   />
                   <div className="flex items-center justify-between pt-1">
                     <div className="flex items-center gap-1.5">
                       <button
                         onClick={() => fileUploadInputRef.current?.click()}
-                        className="w-6 h-6 rounded-lg bg-white/5 hover:bg-white/15 text-zinc-300 hover:text-white flex items-center justify-center transition-colors"
+                        className="w-6 h-6 rounded-lg bg-white/5 hover:bg-white/15 text-muted hover:text-ink flex items-center justify-center transition-colors"
                         title="Upload local media file"
                       >
                         <Plus size={13} />
                       </button>
                       <button
                         onClick={() => setIsByokModalOpen(true)}
-                        className="text-[10px] text-zinc-400 hover:text-white flex items-center gap-1"
+                        className="text-[10px] text-muted hover:text-ink flex items-center gap-1"
                       >
-                        <Key size={10} className="text-[#34D399]" />
+                        <Key size={10} className="text-accent" />
                         <span>{byokSettings.apiKey ? "Key Active" : "Free Mode"}</span>
                       </button>
                     </div>
@@ -1502,25 +1615,27 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     <button
                       onClick={() => handleAgentSubmit()}
                       disabled={isAgentBusy || !agentInput.trim()}
-                      className="w-6 h-6 rounded-full bg-white/20 hover:bg-white text-white hover:text-black flex items-center justify-center transition-all disabled:opacity-30"
+                      className="w-6 h-6 rounded-full bg-accent hover:bg-accent-hover text-[#0B0D10] flex items-center justify-center transition-colors disabled:opacity-30"
                     >
                       <ArrowUp size={13} />
                     </button>
                   </div>
                 </div>
               </div>
+              </>
+              )}
             </div>
           )}
 
           {/* B. Center Island: Real-Time Multi-Layer Compositor & Transport (flex-1) */}
-          <div className="flex-1 bg-[#181817] border border-white/[0.07] rounded-2xl flex flex-col justify-between overflow-hidden shadow-xl min-w-0">
+          <div className="flex-1 bg-paper-2 border border-rule rounded-sm flex flex-col justify-between overflow-hidden shadow-xl min-w-0">
             {/* Header: Tabs + Stage Zoom + Re-openers */}
-            <div className="px-4 py-2 border-b border-white/[0.06] flex items-center justify-between bg-[#181817] shrink-0">
+            <div className="px-4 py-2 border-b border-rule flex items-center justify-between bg-paper-2 shrink-0">
               <div className="flex items-center gap-2">
                 {isLeftCollapsed && (
                   <button
                     onClick={() => setIsLeftCollapsed(false)}
-                    className="pill-dark text-xs py-1 px-2.5 flex items-center gap-1.5 text-[#34D399]"
+                    className="pill-dark text-xs py-1 px-2.5 flex items-center gap-1.5 text-accent"
                     title="Open AI Director panel"
                   >
                     <Sparkles size={12} />
@@ -1533,7 +1648,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   <button
                     onClick={handleUndo}
                     disabled={undoStack.length === 0}
-                    className="w-7 h-7 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center disabled:opacity-30"
+                    className="w-7 h-7 rounded-lg hover:bg-white/10 text-muted hover:text-ink flex items-center justify-center disabled:opacity-30"
                     title="Undo (Cmd+Z)"
                   >
                     <ChevronLeft size={14} />
@@ -1541,7 +1656,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   <button
                     onClick={handleRedo}
                     disabled={redoStack.length === 0}
-                    className="w-7 h-7 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center disabled:opacity-30"
+                    className="w-7 h-7 rounded-lg hover:bg-white/10 text-muted hover:text-ink flex items-center justify-center disabled:opacity-30"
                     title="Redo (Cmd+Shift+Z)"
                   >
                     <ChevronRight size={14} />
@@ -1549,19 +1664,19 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 </div>
 
                 {/* Segmented Switch: Stage | Storyboard */}
-                <div className="flex items-center bg-[#222220] p-0.5 rounded-xl border border-white/5">
+                <div className="flex items-center bg-paper-3 p-0.5 rounded-sm border border-rule">
                   <button
                     onClick={() => setCenterTab("main")}
-                    className={`px-3 py-1 rounded-lg text-xs font-medium transition-all ${
-                      centerTab === "main" ? "bg-[#181817] text-white shadow-sm" : "text-[#9E9E98] hover:text-white"
+                    className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
+                      centerTab === "main" ? "bg-paper-2 text-ink shadow-sm" : "text-muted hover:text-ink"
                     }`}
                   >
                     Stage Compositor
                   </button>
                   <button
                     onClick={() => setCenterTab("storyboard")}
-                    className={`px-3 py-1 rounded-lg text-xs font-medium transition-all ${
-                      centerTab === "storyboard" ? "bg-[#181817] text-white shadow-sm" : "text-[#9E9E98] hover:text-white"
+                    className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
+                      centerTab === "storyboard" ? "bg-paper-2 text-ink shadow-sm" : "text-muted hover:text-ink"
                     }`}
                   >
                     Storyboard
@@ -1571,23 +1686,23 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
               {/* Stage Controls: Zoom Dropdown + Collapse Right Drawer */}
               <div className="flex items-center gap-2">
-                <div className="flex items-center gap-1 bg-[#222220] px-2 py-0.5 rounded-lg border border-white/5 text-xs text-zinc-300">
-                  <ZoomIn size={12} className="text-zinc-500" />
+                <div className="flex items-center gap-1 bg-paper-3 px-2 py-0.5 rounded-lg border border-rule text-xs text-ink-2">
+                  <ZoomIn size={12} className="text-muted" />
                   <select
                     value={stageZoom}
                     onChange={(e) => setStageZoom(e.target.value as any)}
                     className="bg-transparent outline-none cursor-pointer text-[11px]"
                   >
-                    <option value="fit" className="bg-[#181817]">Fit Window</option>
-                    <option value="50%" className="bg-[#181817]">50%</option>
-                    <option value="100%" className="bg-[#181817]">100%</option>
-                    <option value="125%" className="bg-[#181817]">125%</option>
+                    <option value="fit" className="bg-paper-2">Fit Window</option>
+                    <option value="50%" className="bg-paper-2">50%</option>
+                    <option value="100%" className="bg-paper-2">100%</option>
+                    <option value="125%" className="bg-paper-2">125%</option>
                   </select>
                 </div>
 
                 <button
                   onClick={() => setIsRightCollapsed(!isRightCollapsed)}
-                  className="w-7 h-7 rounded-lg hover:bg-white/10 text-[#9E9E98] hover:text-white flex items-center justify-center transition-colors"
+                  className="w-7 h-7 rounded-lg hover:bg-white/10 text-muted hover:text-ink flex items-center justify-center transition-colors"
                   title={isRightCollapsed ? "Show Builder / Inspector" : "Collapse Right Panel"}
                 >
                   <ChevronRight size={14} className={isRightCollapsed ? "rotate-180" : ""} />
@@ -1616,7 +1731,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                         ? timelineState.background.value
                         : timelineState?.background?.value || "#000000",
                   }}
-                  className="relative rounded-2xl overflow-hidden border border-white/15 bg-black shadow-2xl flex items-center justify-center select-none"
+                  className="relative rounded-sm overflow-hidden border border-white/15 bg-black shadow-2xl flex items-center justify-center select-none"
                   onClick={() => storeSelectClip(null)}
                 >
                   {/* Phone Notch indicator for 9:16 Vertical format */}
@@ -1638,7 +1753,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                             : activeT1Clip.filter === "vintage"
                             ? "sepia(45%) contrast(110%)"
                             : activeT1Clip.filter === "glow"
-                            ? "drop-shadow(0 0 20px rgba(52,211,153,0.6))"
+                            ? "drop-shadow(0 0 20px rgba(226,146,36,0.6))"
                             : activeT1Clip.filter === "contrast"
                             ? "contrast(140%)"
                             : activeT1Clip.filter === "teal"
@@ -1699,7 +1814,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                             transform: `translate(-50%, -50%) scale(${clip.transform.scale}) rotate(${clip.transform.rotation}deg)`,
                             opacity: clip.transform.opacity,
                           }}
-                          className="rounded-xl overflow-hidden shadow-2xl z-20 cursor-move border border-white/20"
+                          className="rounded-sm overflow-hidden shadow-2xl z-20 cursor-move border border-white/20"
                         >
                           {clip.type === "video" ? (
                             <video
@@ -1746,9 +1861,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
                             transform: `translate(-50%, -50%) scale(${clip.transform.scale}) rotate(${clip.transform.rotation}deg)`,
                             opacity: clip.transform.opacity,
                           }}
-                          className={`z-30 p-2 rounded-xl transition-all cursor-move flex items-center justify-center ${
+                          className={`z-30 p-2 rounded-sm transition-colors cursor-move flex items-center justify-center ${
                             isSelected
-                              ? "border-2 border-[#34D399] shadow-[0_0_20px_rgba(52,211,153,0.35)]"
+                              ? "border-2 border-accent "
                               : "hover:border border-white/20"
                           }`}
                         >
@@ -1771,12 +1886,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
                                   window.addEventListener("mousemove", onMove);
                                   window.addEventListener("mouseup", onUp);
                                 }}
-                                className="absolute -top-7 left-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-[#34D399] border-2 border-black cursor-grab active:cursor-grabbing flex items-center justify-center shadow-md"
+                                className="absolute -top-7 left-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-accent border-2 border-black cursor-grab active:cursor-grabbing flex items-center justify-center shadow-md"
                                 title="Rotate"
                               >
-                                <RotateCw size={8} className="text-black" />
+                                <RotateCw size={8} className="text-accent-ink" />
                               </div>
-                              <div className="absolute -top-3 left-1/2 -translate-x-1/2 w-0.5 h-3 bg-[#34D399]" />
+                              <div className="absolute -top-3 left-1/2 -translate-x-1/2 w-0.5 h-3 bg-accent" />
                               <div className="absolute -top-1.5 -left-1.5 w-3 h-3 bg-white border border-black rounded-sm" />
                               <div className="absolute -top-1.5 -right-1.5 w-3 h-3 bg-white border border-black rounded-sm" />
                               <div className="absolute -bottom-1.5 -left-1.5 w-3 h-3 bg-white border border-black rounded-sm" />
@@ -1793,7 +1908,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                               onBlur={() => setInlineEditingTextId(null)}
                               onKeyDown={(e) => e.key === "Enter" && setInlineEditingTextId(null)}
                               autoFocus
-                              className="bg-black/90 border border-[#34D399] text-white px-2 py-1 rounded-lg text-center w-full outline-none font-bold"
+                              className="bg-black/90 border border-accent text-ink px-2 py-1 rounded-lg text-center w-full outline-none font-bold"
                             />
                           ) : (
                             <div
@@ -1827,14 +1942,37 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     />
                   )}
 
-                  {/* Empty Stage Placeholder Guide */}
+                  {/* Empty Stage Placeholder Guide with Direct CTA */}
                   {!activeT1Clip && activeT2Clips.length === 0 && activeT0Clips.length === 0 && (
-                    <div className="text-center p-6 text-[#9E9E98] pointer-events-none">
-                      <Film size={32} className="mx-auto mb-2 text-zinc-600" />
-                      <p className="text-xs font-bold text-white">No active media at this timestamp</p>
-                      <p className="text-[11px] mt-1 text-zinc-500">
-                        Drop a video from your computer or click &quot;+ Upload Local Media&quot;.
-                      </p>
+                    <div className="text-center p-6 text-muted space-y-3 z-20">
+                      <Film size={32} className="mx-auto text-muted" />
+                      <div>
+                        <p className="text-xs font-semibold text-ink">No active media at this timestamp</p>
+                        <p className="text-[11px] mt-1 text-muted">
+                          {assetsList.length > 0
+                            ? "Add an asset from your project bin or drag a file here."
+                            : "Drop a video from your computer or click + Upload Media."}
+                        </p>
+                      </div>
+                      {assetsList.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => handleInsertAssetToTimeline(assetsList[0])}
+                          className="pill-accent text-xs px-3.5 py-1.5 inline-flex items-center gap-1.5"
+                        >
+                          <Plus size={13} />
+                          <span>Add Asset to Timeline</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => fileUploadInputRef.current?.click()}
+                          className="pill-dark text-xs px-3.5 py-1.5 inline-flex items-center gap-1.5"
+                        >
+                          <Plus size={13} className="text-accent" />
+                          <span>Upload Media</span>
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1842,14 +1980,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 /* Storyboard Multi-Tab Inspector (Module 5) */
                 <div className="w-full h-full p-4 overflow-y-auto space-y-3 flex flex-col">
                   {/* Sub-tab Navigation */}
-                  <div className="flex items-center justify-between shrink-0 border-b border-white/[0.08] pb-2">
-                    <div className="flex items-center gap-1.5 p-0.5 bg-[#222220] rounded-xl border border-white/5">
+                  <div className="flex items-center justify-between shrink-0 border-b border-rule pb-2">
+                    <div className="flex items-center gap-1.5 p-0.5 bg-paper-3 rounded-sm border border-rule">
                       <button
                         onClick={() => setStoryboardSubTab("beats")}
                         className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-colors flex items-center gap-1.5 ${
                           storyboardSubTab === "beats"
-                            ? "bg-white text-black font-semibold shadow"
-                            : "text-zinc-400 hover:text-white"
+                            ? "bg-white text-accent-ink font-semibold shadow"
+                            : "text-muted hover:text-ink"
                         }`}
                       >
                         <Film size={12} />
@@ -1859,8 +1997,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
                         onClick={() => setStoryboardSubTab("brand")}
                         className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-colors flex items-center gap-1.5 ${
                           storyboardSubTab === "brand"
-                            ? "bg-white text-black font-semibold shadow"
-                            : "text-zinc-400 hover:text-white"
+                            ? "bg-white text-accent-ink font-semibold shadow"
+                            : "text-muted hover:text-ink"
                         }`}
                       >
                         <Palette size={12} />
@@ -1870,8 +2008,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
                         onClick={() => setStoryboardSubTab("dom")}
                         className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-colors flex items-center gap-1.5 ${
                           storyboardSubTab === "dom"
-                            ? "bg-white text-black font-semibold shadow"
-                            : "text-zinc-400 hover:text-white"
+                            ? "bg-white text-accent-ink font-semibold shadow"
+                            : "text-muted hover:text-ink"
                         }`}
                       >
                         <Code size={12} />
@@ -1889,7 +2027,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                           setIsSavingStoryboard(false);
                         }}
                         disabled={isSavingStoryboard}
-                        className="pill-mint text-[11px] py-1 px-3 flex items-center gap-1.5"
+                        className="pill-accent text-[11px] py-1 px-3 flex items-center gap-1.5"
                       >
                         {isSavingStoryboard ? <RefreshCw size={11} className="animate-spin" /> : <Check size={11} />}
                         <span>{isSavingStoryboard ? "Saving..." : "Save Storyboard"}</span>
@@ -1905,7 +2043,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                           setIsSavingFrame(false);
                         }}
                         disabled={isSavingFrame}
-                        className="pill-mint text-[11px] py-1 px-3 flex items-center gap-1.5"
+                        className="pill-accent text-[11px] py-1 px-3 flex items-center gap-1.5"
                       >
                         {isSavingFrame ? <RefreshCw size={11} className="animate-spin" /> : <Check size={11} />}
                         <span>{isSavingFrame ? "Saving..." : "Save Brand Kit"}</span>
@@ -1921,9 +2059,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
                             setTimeout(() => setCopiedHtml(false), 2000);
                           }
                         }}
-                        className="pill-mint text-[11px] py-1 px-3 flex items-center gap-1.5"
+                        className="pill-accent text-[11px] py-1 px-3 flex items-center gap-1.5"
                       >
-                        {copiedHtml ? <CheckCircle2 size={11} className="text-emerald-950" /> : <Copy size={11} />}
+                        {copiedHtml ? <CheckCircle2 size={11} className="text-accent-ink" /> : <Copy size={11} />}
                         <span>{copiedHtml ? "Copied!" : "Copy HTML"}</span>
                       </button>
                     )}
@@ -1933,13 +2071,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   {storyboardSubTab === "beats" && (
                     <div className="flex-1 flex flex-col space-y-3 min-h-0">
                       {/* Visual Timeline Scene Beats Table */}
-                      <div className="bg-[#222220] border border-white/5 rounded-xl p-3 max-h-48 overflow-y-auto shrink-0 space-y-1.5">
-                        <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 flex justify-between">
+                      <div className="bg-paper-3 border border-rule rounded-sm p-3 max-h-48 overflow-y-auto shrink-0 space-y-1.5">
+                        <div className="text-[10px] font-mono font-medium text-muted flex justify-between">
                           <span>Live Timeline Beats ({timelineState?.clips.length || 0})</span>
                           <span>Duration: {timelineState?.duration.toFixed(1)}s</span>
                         </div>
                         {(!timelineState || timelineState.clips.length === 0) ? (
-                          <div className="text-xs text-zinc-500 py-3 text-center">
+                          <div className="text-xs text-muted py-3 text-center">
                             No scene clips yet. Upload video or add text from the right panel.
                           </div>
                         ) : (
@@ -1955,26 +2093,26 @@ export const StudioView: React.FC<StudioViewProps> = ({
                                 }}
                                 className={`flex items-center justify-between text-xs p-2 rounded-lg cursor-pointer transition-colors ${
                                   selectedClipId === clip.id
-                                    ? "bg-[#34D399]/15 border border-[#34D399]/40 text-white"
-                                    : "bg-white/[0.03] hover:bg-white/[0.07] text-zinc-300"
+                                    ? "bg-accent/15 border border-accent/40 text-ink"
+                                    : "bg-white/[0.03] hover:bg-white/[0.07] text-ink-2"
                                 }`}
                               >
                                 <div className="flex items-center gap-2 min-w-0">
-                                  <span className="font-mono text-[10px] text-zinc-500 w-4">{idx + 1}</span>
+                                  <span className="font-mono text-[10px] text-muted w-4">{idx + 1}</span>
                                   <span
                                     className={`text-[9px] font-mono px-1.5 py-0.5 rounded font-bold uppercase ${
                                       clip.type === "video"
-                                        ? "bg-emerald-500/20 text-emerald-300"
+                                        ? "bg-sky-500/20 text-sky-300"
                                         : clip.type === "audio"
-                                        ? "bg-teal-500/20 text-teal-300"
-                                        : "bg-amber-500/20 text-amber-300"
+                                        ? "bg-emerald-500/20 text-emerald-300"
+                                        : "bg-amber-500/20 text-warning"
                                     }`}
                                   >
                                     T{clip.trackIndex} {clip.type}
                                   </span>
                                   <span className="truncate text-xs font-medium">{clip.text || clip.name}</span>
                                 </div>
-                                <div className="font-mono text-[10px] text-zinc-400 shrink-0 ml-2">
+                                <div className="font-mono text-[10px] text-muted shrink-0 ml-2">
                                   {clip.start.toFixed(1)}s - {(clip.start + clip.duration).toFixed(1)}s ({clip.duration.toFixed(1)}s)
                                 </div>
                               </div>
@@ -1984,13 +2122,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
                       {/* STORYBOARD.md Editor */}
                       <div className="flex-1 flex flex-col min-h-0">
-                        <label className="text-[10px] font-mono text-zinc-400 mb-1">
+                        <label className="text-[10px] font-mono text-muted mb-1">
                           STORYBOARD.md Directives
                         </label>
                         <textarea
                           value={storyboardContent}
                           onChange={(e) => setStoryboardContent(e.target.value)}
-                          className="w-full flex-1 min-h-[160px] bg-[#222220] border border-white/10 rounded-xl p-3.5 text-xs text-[#F4F4F2] outline-none font-mono leading-relaxed resize-none focus:border-[#34D399]/50"
+                          className="w-full flex-1 min-h-[160px] bg-paper-3 border border-rule rounded-sm p-3.5 text-xs text-ink outline-none font-mono leading-relaxed resize-none focus:border-accent/50"
                           placeholder="# Storyboard Narrative Beats...&#10;- Beat 1 (0.0s - 3.5s): Hook & speaker introduction&#10;- Beat 2 (3.5s - 7.0s): Amber serif quote reveal&#10;- Beat 3 (7.0s - 12.0s): Call to action"
                         />
                       </div>
@@ -2002,42 +2140,42 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     <div className="flex-1 flex flex-col space-y-3 min-h-0">
                       {/* Brand Token Swatches */}
                       <div className="grid grid-cols-4 gap-2 shrink-0">
-                        <div className="bg-[#222220] border border-white/10 rounded-xl p-2.5">
+                        <div className="bg-paper-3 border border-rule rounded-sm p-2.5">
                           <div className="flex items-center gap-2 mb-1">
-                            <span className="w-3.5 h-3.5 rounded-full bg-[#34D399] shadow-sm border border-black/40" />
-                            <span className="text-[11px] font-bold text-white">Mint</span>
+                            <span className="w-3.5 h-3.5 rounded-full bg-accent shadow-sm border border-black/40" />
+                            <span className="text-[11px] font-bold text-ink">Amber</span>
                           </div>
-                          <span className="text-[10px] font-mono text-zinc-400">#34D399</span>
+                          <span className="text-[10px] font-mono text-muted">#E29224</span>
                         </div>
-                        <div className="bg-[#222220] border border-white/10 rounded-xl p-2.5">
+                        <div className="bg-paper-3 border border-rule rounded-sm p-2.5">
                           <div className="flex items-center gap-2 mb-1">
                             <span className="w-3.5 h-3.5 rounded-full bg-[#FBBF24] shadow-sm border border-black/40" />
-                            <span className="text-[11px] font-bold text-white">Amber</span>
+                            <span className="text-[11px] font-bold text-ink">Amber</span>
                           </div>
-                          <span className="text-[10px] font-mono text-zinc-400">#FBBF24</span>
+                          <span className="text-[10px] font-mono text-muted">#FBBF24</span>
                         </div>
-                        <div className="bg-[#222220] border border-white/10 rounded-xl p-2.5">
+                        <div className="bg-paper-3 border border-rule rounded-sm p-2.5">
                           <div className="flex items-center gap-2 mb-1">
-                            <span className="w-3.5 h-3.5 rounded-full bg-[#0F0F0E] shadow-sm border border-white/20" />
-                            <span className="text-[11px] font-bold text-white">Canvas</span>
+                            <span className="w-3.5 h-3.5 rounded-full bg-paper shadow-sm border border-white/20" />
+                            <span className="text-[11px] font-bold text-ink">Canvas</span>
                           </div>
-                          <span className="text-[10px] font-mono text-zinc-400">#0F0F0E</span>
+                          <span className="text-[10px] font-mono text-muted">#0A0A0A</span>
                         </div>
-                        <div className="bg-[#222220] border border-white/10 rounded-xl p-2.5">
-                          <div className="text-[11px] font-bold text-white truncate">Playfair / Inter</div>
-                          <span className="text-[10px] font-mono text-zinc-400">Typography</span>
+                        <div className="bg-paper-3 border border-rule rounded-sm p-2.5">
+                          <div className="text-[11px] font-bold text-ink truncate">Playfair / Inter</div>
+                          <span className="text-[10px] font-mono text-muted">Typography</span>
                         </div>
                       </div>
 
                       {/* frame.md Editor */}
                       <div className="flex-1 flex flex-col min-h-0">
-                        <label className="text-[10px] font-mono text-zinc-400 mb-1">
+                        <label className="text-[10px] font-mono text-muted mb-1">
                           frame.md Design Tokens &amp; Styles
                         </label>
                         <textarea
                           value={frameContent}
                           onChange={(e) => setFrameContent(e.target.value)}
-                          className="w-full flex-1 min-h-[160px] bg-[#222220] border border-white/10 rounded-xl p-3.5 text-xs text-[#F4F4F2] outline-none font-mono leading-relaxed resize-none focus:border-[#34D399]/50"
+                          className="w-full flex-1 min-h-[160px] bg-paper-3 border border-rule rounded-sm p-3.5 text-xs text-ink outline-none font-mono leading-relaxed resize-none focus:border-accent/50"
                           placeholder="# BRAND KIT & DESIGN TOKENS..."
                         />
                       </div>
@@ -2047,11 +2185,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   {/* Sub-tab 3: HyperFrames DOM (index.html) */}
                   {storyboardSubTab === "dom" && (
                     <div className="flex-1 flex flex-col min-h-0 space-y-2">
-                      <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400">
+                      <div className="flex items-center justify-between text-[10px] font-mono text-muted">
                         <span>Live HyperFrames HTML Composition</span>
                         <span>Deterministic DOM</span>
                       </div>
-                      <pre className="flex-1 min-h-[220px] bg-[#121211] border border-white/10 rounded-xl p-3.5 text-[11px] text-zinc-300 font-mono overflow-auto leading-relaxed select-all">
+                      <pre className="flex-1 min-h-[220px] bg-[#121211] border border-rule rounded-sm p-3.5 text-[11px] text-ink-2 font-mono overflow-auto leading-relaxed select-all">
                         <code>{timelineState ? serializeTimelineToHtml(timelineState, activeProject?.title) : "<!-- No timeline loaded -->"}</code>
                       </pre>
                     </div>
@@ -2061,7 +2199,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
             </div>
 
             {/* ── Stage Transport Bar ── */}
-            <div className="p-3 border-t border-white/[0.06] bg-[#181817] space-y-2 shrink-0">
+            <div className="p-3 border-t border-rule bg-paper-2 space-y-2 shrink-0">
               {/* Full-width Scrubber Bar */}
               <div
                 className="w-full h-3 py-1 -my-1 relative cursor-pointer group flex items-center select-none touch-none"
@@ -2087,7 +2225,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 <div className="w-full h-1.5 bg-white/10 rounded-full relative overflow-visible">
                   <div
                     style={{ width: `${Math.min(100, Math.max(0, (currentTime / totalDuration) * 100))}%` }}
-                    className="h-full bg-[#34D399] rounded-full relative"
+                    className="h-full bg-accent rounded-full relative"
                   >
                     <span className="absolute right-0 top-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-white shadow-md group-hover:scale-125 transition-transform" />
                   </div>
@@ -2097,7 +2235,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
               {/* Transport Buttons */}
               <div className="flex items-center justify-between pt-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="pill-mint text-[10.5px] py-0.5 px-2 font-mono">
+                  <span className="pill-accent text-[10.5px] py-0.5 px-2 font-mono">
                     {aspectRatio}
                   </span>
                 </div>
@@ -2106,43 +2244,43 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 <div className="flex items-center gap-3">
                   <button
                     onClick={() => storeSetCurrentTime((t) => Math.max(0, (t || 0) - 1 / 30))}
-                    className="w-7 h-7 rounded-lg bg-[#222220] hover:bg-[#2c2c28] text-zinc-300 hover:text-white flex items-center justify-center transition-colors border border-white/10"
+                    className="w-7 h-7 rounded-lg bg-paper-3 hover:bg-[#2c2c28] text-ink-2 hover:text-ink flex items-center justify-center transition-colors border border-rule"
                     title="Frame Step Back (Left Arrow)"
                   >
                     <ChevronLeft size={13} />
                   </button>
                   <button
                     onClick={handleTogglePlay}
-                    className="w-8 h-8 rounded-full bg-white text-black hover:bg-zinc-200 flex items-center justify-center transition-colors shadow-md"
+                    className="w-8 h-8 rounded-full bg-white text-accent-ink hover:bg-zinc-200 flex items-center justify-center transition-colors shadow-md"
                   >
                     {isPlaying ? <Pause size={14} /> : <Play size={14} className="ml-0.5 fill-current" />}
                   </button>
                   <button
                     onClick={() => storeSetCurrentTime((t) => Math.min(totalDuration, (t || 0) + 1 / 30))}
-                    className="w-7 h-7 rounded-lg bg-[#222220] hover:bg-[#2c2c28] text-zinc-300 hover:text-white flex items-center justify-center transition-colors border border-white/10"
+                    className="w-7 h-7 rounded-lg bg-paper-3 hover:bg-[#2c2c28] text-ink-2 hover:text-ink flex items-center justify-center transition-colors border border-rule"
                     title="Frame Step Forward (Right Arrow)"
                   >
                     <ChevronRight size={13} />
                   </button>
-                  <div className="font-mono text-xs text-[#F4F4F2] font-medium">
-                    <span className="text-[#34D399]">{formatSMPTE(currentTime)}</span>
-                    <span className="text-[#686863] mx-1">/</span>
-                    <span className="text-[#9E9E98]">{formatSMPTE(totalDuration)}</span>
+                  <div className="font-mono text-xs text-ink font-medium">
+                    <span className="text-accent">{formatSMPTE(currentTime)}</span>
+                    <span className="text-muted mx-1">/</span>
+                    <span className="text-muted">{formatSMPTE(totalDuration)}</span>
                   </div>
                 </div>
 
                 {/* Right: Audio, Frame Step, Speed, Loop, Fullscreen */}
-                <div className="flex items-center gap-2 text-[#9E9E98]">
+                <div className="flex items-center gap-2 text-muted">
                   <button
                     onClick={handleToggleFullscreen}
-                    className="hover:text-white transition-colors"
+                    className="hover:text-ink transition-colors"
                     title="Fullscreen Stage"
                   >
                     <Maximize2 size={14} />
                   </button>
                   <button
                     onClick={() => storeSetMuted(!isMuted)}
-                    className="hover:text-white transition-colors"
+                    className="hover:text-ink transition-colors"
                     title={isMuted ? "Unmute" : "Mute"}
                   >
                     {isMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
@@ -2153,13 +2291,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
                       const next = speeds[(speeds.indexOf(playbackSpeed) + 1) % speeds.length];
                       storeSetPlaybackRate(next);
                     }}
-                    className="text-[11px] font-mono hover:text-white px-1.5 py-0.5 rounded bg-white/5"
+                    className="text-[11px] font-mono hover:text-ink px-1.5 py-0.5 rounded bg-white/5"
                   >
                     {playbackSpeed}x
                   </button>
                   <button
                     onClick={() => storeSetLoop(!isLooping)}
-                    className={`hover:text-white transition-colors ${isLooping ? "text-[#34D399]" : ""}`}
+                    className={`hover:text-ink transition-colors ${isLooping ? "text-accent" : ""}`}
                     title="Loop playback"
                   >
                     <Repeat size={14} />
@@ -2171,21 +2309,21 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
           {/* C. Right Island: Dynamic Inspector & Studio Builder (w-[320px]) */}
           {!isRightCollapsed && (
-            <div className="w-[320px] bg-[#181817] border border-white/[0.07] rounded-2xl flex flex-col justify-between shrink-0 overflow-hidden shadow-xl">
+            <div className="w-[320px] bg-paper-2 border border-rule rounded-sm flex flex-col justify-between shrink-0 overflow-hidden shadow-xl">
               {/* DYNAMIC MODE A: CLIP PROPERTIES INSPECTOR (When a clip is selected) */}
               {selectedClip ? (
                 <div className="flex-1 flex flex-col h-full overflow-hidden">
                   {/* Inspector Header */}
-                  <div className="p-3 border-b border-white/[0.06] flex items-center justify-between bg-[#181817] shrink-0">
+                  <div className="p-3 border-b border-rule flex items-center justify-between bg-paper-2 shrink-0">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-xs font-bold text-white truncate">{selectedClip.name}</span>
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/5 text-[#34D399] uppercase shrink-0">
+                      <span className="text-xs font-bold text-ink truncate">{selectedClip.name}</span>
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/5 text-accent uppercase shrink-0">
                         {selectedClip.type}
                       </span>
                     </div>
                     <button
                       onClick={() => storeSelectClip(null)}
-                      className="w-6 h-6 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition-colors"
+                      className="w-6 h-6 rounded-lg hover:bg-white/10 text-muted hover:text-ink flex items-center justify-center transition-colors"
                       title="Deselect clip"
                     >
                       <X size={13} />
@@ -2196,33 +2334,33 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   <div className="flex-1 p-3.5 overflow-y-auto space-y-4">
                     {/* Transform Section */}
                     <div className="space-y-2">
-                      <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                      <div className="text-[10px] font-mono font-medium text-muted">
                         Transform &amp; Position
                       </div>
                       <div className="grid grid-cols-2 gap-2 text-xs">
                         <div>
-                          <label className="text-[10px] text-zinc-500">X Position (%)</label>
+                          <label className="text-[10px] text-muted">X Position (%)</label>
                           <input
                             type="number"
                             value={selectedClip.transform.x}
                             onChange={(e) => handleUpdateClipTransform({ x: parseFloat(e.target.value) || 0 })}
-                            className="w-full bg-[#222220] border border-white/10 rounded-lg px-2 py-1 text-white font-mono"
+                            className="w-full bg-paper-3 border border-rule rounded-lg px-2 py-1 text-ink font-mono"
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-zinc-500">Y Position (%)</label>
+                          <label className="text-[10px] text-muted">Y Position (%)</label>
                           <input
                             type="number"
                             value={selectedClip.transform.y}
                             onChange={(e) => handleUpdateClipTransform({ y: parseFloat(e.target.value) || 0 })}
-                            className="w-full bg-[#222220] border border-white/10 rounded-lg px-2 py-1 text-white font-mono"
+                            className="w-full bg-paper-3 border border-rule rounded-lg px-2 py-1 text-ink font-mono"
                           />
                         </div>
                       </div>
 
                       {/* Scale & Rotation Sliders */}
                       <div className="space-y-1.5 text-xs">
-                        <div className="flex justify-between text-[10px] text-zinc-400">
+                        <div className="flex justify-between text-[10px] text-muted">
                           <span>Scale ({selectedClip.transform.scale}x)</span>
                           <input
                             type="range"
@@ -2231,10 +2369,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
                             step="0.1"
                             value={selectedClip.transform.scale}
                             onChange={(e) => handleUpdateClipTransform({ scale: parseFloat(e.target.value) })}
-                            className="w-28 accent-[#34D399]"
+                            className="w-28 accent-[#E29224]"
                           />
                         </div>
-                        <div className="flex justify-between text-[10px] text-zinc-400">
+                        <div className="flex justify-between text-[10px] text-muted">
                           <span>Rotation ({selectedClip.transform.rotation}°)</span>
                           <input
                             type="range"
@@ -2243,10 +2381,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
                             step="5"
                             value={selectedClip.transform.rotation}
                             onChange={(e) => handleUpdateClipTransform({ rotation: parseInt(e.target.value) })}
-                            className="w-28 accent-[#34D399]"
+                            className="w-28 accent-[#E29224]"
                           />
                         </div>
-                        <div className="flex justify-between text-[10px] text-zinc-400">
+                        <div className="flex justify-between text-[10px] text-muted">
                           <span>Opacity ({Math.round(selectedClip.transform.opacity * 100)}%)</span>
                           <input
                             type="range"
@@ -2255,15 +2393,15 @@ export const StudioView: React.FC<StudioViewProps> = ({
                             step="0.05"
                             value={selectedClip.transform.opacity}
                             onChange={(e) => handleUpdateClipTransform({ opacity: parseFloat(e.target.value) })}
-                            className="w-28 accent-[#34D399]"
+                            className="w-28 accent-[#E29224]"
                           />
                         </div>
                       </div>
 
                       {/* 9-Point Alignment Grid */}
                       <div className="pt-1">
-                        <label className="text-[10px] text-zinc-500 block mb-1">Canvas Alignment</label>
-                        <div className="grid grid-cols-3 gap-1 bg-[#222220] p-1.5 rounded-lg border border-white/5 w-28 mx-auto">
+                        <label className="text-[10px] text-muted block mb-1">Canvas Alignment</label>
+                        <div className="grid grid-cols-3 gap-1 bg-paper-3 p-1.5 rounded-lg border border-rule w-28 mx-auto">
                           {[
                             { label: "TL", x: -30, y: -30 }, { label: "TC", x: 0, y: -30 }, { label: "TR", x: 30, y: -30 },
                             { label: "ML", x: -30, y: 0 }, { label: "C", x: 0, y: 0 }, { label: "MR", x: 30, y: 0 },
@@ -2272,7 +2410,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                             <button
                               key={pos.label}
                               onClick={() => handleUpdateClipTransform({ x: pos.x, y: pos.y })}
-                              className="w-7 h-5 rounded bg-white/5 hover:bg-[#34D399]/20 hover:text-[#34D399] text-[9px] font-mono text-zinc-400 flex items-center justify-center transition-colors"
+                              className="w-7 h-5 rounded bg-white/5 hover:bg-accent/20 hover:text-accent text-[9px] font-mono text-muted flex items-center justify-center transition-colors"
                             >
                               {pos.label}
                             </button>
@@ -2283,26 +2421,26 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
                     {/* Text Styling Section (If text clip) */}
                     {selectedClip.type === "text" && (
-                      <div className="space-y-2.5 pt-2 border-t border-white/10">
-                        <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                      <div className="space-y-2.5 pt-2 border-t border-rule">
+                        <div className="text-[10px] font-mono font-medium text-muted">
                           Typography &amp; Styling
                         </div>
                         <div>
-                          <label className="text-[10px] text-zinc-500">Text Content</label>
+                          <label className="text-[10px] text-muted">Text Content</label>
                           <textarea
                             value={selectedClip.text || ""}
                             onChange={(e) => handleUpdateSelectedClip({ text: e.target.value })}
                             rows={2}
-                            className="w-full bg-[#222220] border border-white/10 rounded-lg p-2 text-xs text-white outline-none resize-none"
+                            className="w-full bg-paper-3 border border-rule rounded-lg p-2 text-xs text-ink outline-none resize-none"
                           />
                         </div>
 
                         <div>
-                          <label className="text-[10px] text-zinc-500">Font Family</label>
+                          <label className="text-[10px] text-muted">Font Family</label>
                           <select
                             value={selectedClip.style?.fontFamily || "Inter, sans-serif"}
                             onChange={(e) => handleUpdateClipStyle({ fontFamily: e.target.value })}
-                            className="w-full bg-[#222220] border border-white/10 rounded-lg px-2 py-1 text-xs text-white outline-none"
+                            className="w-full bg-paper-3 border border-rule rounded-lg px-2 py-1 text-xs text-ink outline-none"
                           >
                             <option value="Inter, sans-serif">Inter (Modern Clean)</option>
                             <option value="'Playfair Display', serif">Playfair Display (Luxury Serif)</option>
@@ -2313,7 +2451,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                         </div>
 
                         <div>
-                          <div className="flex justify-between text-[10px] text-zinc-400 mb-1">
+                          <div className="flex justify-between text-[10px] text-muted mb-1">
                             <span>Font Size ({selectedClip.style?.fontSize || 32}px)</span>
                           </div>
                           <input
@@ -2322,15 +2460,15 @@ export const StudioView: React.FC<StudioViewProps> = ({
                             max="120"
                             value={selectedClip.style?.fontSize || 32}
                             onChange={(e) => handleUpdateClipStyle({ fontSize: parseInt(e.target.value) })}
-                            className="w-full accent-[#34D399]"
+                            className="w-full accent-[#E29224]"
                           />
                         </div>
 
                         {/* Color Swatches */}
                         <div>
-                          <label className="text-[10px] text-zinc-500 block mb-1">Text Color</label>
+                          <label className="text-[10px] text-muted block mb-1">Text Color</label>
                           <div className="flex items-center gap-1.5">
-                            {["#FFFFFF", "#FBBF24", "#34D399", "#38BDF8", "#F87171", "#A78BFA"].map((hex) => (
+                            {["#FFFFFF", "#FBBF24", "#E29224", "#38BDF8", "#F87171", "#A78BFA"].map((hex) => (
                               <button
                                 key={hex}
                                 onClick={() => handleUpdateClipStyle({ color: hex })}
@@ -2345,7 +2483,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
                         {/* Entrance Animation */}
                         <div>
-                          <label className="text-[10px] text-zinc-500 block mb-1">Entrance Animation</label>
+                          <label className="text-[10px] text-muted block mb-1">Entrance Animation</label>
                           <select
                             value={selectedClip.animation?.in || "pop"}
                             onChange={(e) =>
@@ -2353,7 +2491,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                                 animation: { in: e.target.value as any, out: "fade", duration: 0.4 },
                               })
                             }
-                            className="w-full bg-[#222220] border border-white/10 rounded-lg px-2 py-1 text-xs text-white outline-none"
+                            className="w-full bg-paper-3 border border-rule rounded-lg px-2 py-1 text-xs text-ink outline-none"
                           >
                             <option value="pop">Pop In Scale</option>
                             <option value="fade">Smooth Fade In</option>
@@ -2367,8 +2505,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
                     {/* Video Filters & Color Grading (If video clip) */}
                     {selectedClip.type === "video" && (
-                      <div className="space-y-2.5 pt-2 border-t border-white/10">
-                        <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                      <div className="space-y-2.5 pt-2 border-t border-rule">
+                        <div className="text-[10px] font-mono font-medium text-muted">
                           Color Grade &amp; Effects
                         </div>
                         <div className="grid grid-cols-3 gap-1">
@@ -2387,8 +2525,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
                               onClick={() => handleUpdateClipFilters(f.id as any)}
                               className={`py-1 text-[10px] rounded-lg border font-mono transition-colors ${
                                 (selectedClip.filter || "none") === f.id
-                                  ? "bg-[#34D399]/20 border-[#34D399] text-[#34D399]"
-                                  : "bg-[#222220] border-white/5 text-zinc-400 hover:text-white"
+                                  ? "bg-accent/20 border-accent text-accent"
+                                  : "bg-paper-3 border-rule text-muted hover:text-ink"
                               }`}
                             >
                               {f.label}
@@ -2398,7 +2536,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
                         {/* Brightness, Contrast, Saturation sliders */}
                         <div className="space-y-1.5 text-xs pt-1">
-                          <div className="flex justify-between text-[10px] text-zinc-400">
+                          <div className="flex justify-between text-[10px] text-muted">
                             <span>Brightness ({selectedClip.filterAdjustments?.brightness ?? 100}%)</span>
                             <input
                               type="range"
@@ -2408,10 +2546,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
                               onChange={(e) =>
                                 handleUpdateClipFilters(selectedClip.filter, { brightness: parseInt(e.target.value) })
                               }
-                              className="w-24 accent-[#34D399]"
+                              className="w-24 accent-[#E29224]"
                             />
                           </div>
-                          <div className="flex justify-between text-[10px] text-zinc-400">
+                          <div className="flex justify-between text-[10px] text-muted">
                             <span>Contrast ({selectedClip.filterAdjustments?.contrast ?? 100}%)</span>
                             <input
                               type="range"
@@ -2421,10 +2559,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
                               onChange={(e) =>
                                 handleUpdateClipFilters(selectedClip.filter, { contrast: parseInt(e.target.value) })
                               }
-                              className="w-24 accent-[#34D399]"
+                              className="w-24 accent-[#E29224]"
                             />
                           </div>
-                          <div className="flex justify-between text-[10px] text-zinc-400">
+                          <div className="flex justify-between text-[10px] text-muted">
                             <span>Saturation ({selectedClip.filterAdjustments?.saturation ?? 100}%)</span>
                             <input
                               type="range"
@@ -2434,7 +2572,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                               onChange={(e) =>
                                 handleUpdateClipFilters(selectedClip.filter, { saturation: parseInt(e.target.value) })
                               }
-                              className="w-24 accent-[#34D399]"
+                              className="w-24 accent-[#E29224]"
                             />
                           </div>
                         </div>
@@ -2442,29 +2580,29 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     )}
 
                     {/* Media Timing Section */}
-                    <div className="space-y-2 pt-2 border-t border-white/10">
-                      <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                    <div className="space-y-2 pt-2 border-t border-rule">
+                      <div className="text-[10px] font-mono font-medium text-muted">
                         Clip Timing &amp; Audio
                       </div>
                       <div className="grid grid-cols-2 gap-2 text-xs">
                         <div>
-                          <label className="text-[10px] text-zinc-500">Start Time (s)</label>
+                          <label className="text-[10px] text-muted">Start Time (s)</label>
                           <input
                             type="number"
                             step="0.1"
                             value={selectedClip.start}
                             onChange={(e) => handleUpdateSelectedClip({ start: Math.max(0, parseFloat(e.target.value) || 0) })}
-                            className="w-full bg-[#222220] border border-white/10 rounded-lg px-2 py-1 text-white font-mono"
+                            className="w-full bg-paper-3 border border-rule rounded-lg px-2 py-1 text-ink font-mono"
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-zinc-500">Duration (s)</label>
+                          <label className="text-[10px] text-muted">Duration (s)</label>
                           <input
                             type="number"
                             step="0.1"
                             value={selectedClip.duration}
                             onChange={(e) => handleUpdateSelectedClip({ duration: Math.max(0.2, parseFloat(e.target.value) || 0.2) })}
-                            className="w-full bg-[#222220] border border-white/10 rounded-lg px-2 py-1 text-white font-mono"
+                            className="w-full bg-paper-3 border border-rule rounded-lg px-2 py-1 text-ink font-mono"
                           />
                         </div>
                       </div>
@@ -2472,7 +2610,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                       {/* Volume Slider */}
                       {(selectedClip.type === "video" || selectedClip.type === "audio") && (
                         <div className="pt-1">
-                          <div className="flex justify-between text-[10px] text-zinc-400 mb-1">
+                          <div className="flex justify-between text-[10px] text-muted mb-1">
                             <span>Audio Volume ({selectedClip.audio?.volume ?? 100}%)</span>
                           </div>
                           <input
@@ -2491,7 +2629,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                                 },
                               })
                             }
-                            className="w-full accent-[#34D399]"
+                            className="w-full accent-[#E29224]"
                           />
                         </div>
                       )}
@@ -2499,7 +2637,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   </div>
 
                   {/* Inspector Footer Actions */}
-                  <div className="p-3 border-t border-white/[0.06] bg-[#181817] flex items-center justify-between shrink-0">
+                  <div className="p-3 border-t border-rule bg-paper-2 flex items-center justify-between shrink-0">
                     <button
                       onClick={() => {
                         const splitOffset = currentTime - selectedClip.start;
@@ -2515,7 +2653,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                         const nextClips = timelineState!.clips.filter((c) => c.id !== selectedClip.id).concat([firstHalf, secondHalf]);
                         handleUpdateTimeline({ ...timelineState!, clips: nextClips });
                       }}
-                      className="pill-dark text-xs py-1 px-2.5 flex items-center gap-1 text-zinc-300 hover:text-white"
+                      className="pill-dark text-xs py-1 px-2.5 flex items-center gap-1 text-ink-2 hover:text-ink"
                       title="Split clip at playhead (S)"
                     >
                       <Scissors size={12} />
@@ -2533,7 +2671,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                         handleUpdateTimeline({ ...timelineState!, clips: [...timelineState!.clips, copy] });
                         storeSelectClip(copy.id);
                       }}
-                      className="pill-dark text-xs py-1 px-2.5 flex items-center gap-1 text-zinc-300 hover:text-white"
+                      className="pill-dark text-xs py-1 px-2.5 flex items-center gap-1 text-ink-2 hover:text-ink"
                       title="Duplicate (Cmd+D)"
                     >
                       <Copy size={12} />
@@ -2546,7 +2684,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                         handleUpdateTimeline({ ...timelineState!, clips: nextClips });
                         storeSelectClip(null);
                       }}
-                      className="pill-dark text-xs py-1 px-2.5 flex items-center gap-1 text-rose-400 hover:text-rose-300 hover:border-rose-500/40"
+                      className="pill-dark text-xs py-1 px-2.5 flex items-center gap-1 text-error hover:text-rose-300 hover:border-rose-500/40"
                       title="Delete (Delete / Backspace)"
                     >
                       <Trash2 size={12} />
@@ -2558,13 +2696,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 /* DYNAMIC MODE B: STUDIO BUILDER TABS (When no clip is selected) */
                 <div className="flex-1 flex flex-col h-full overflow-hidden">
                   {/* Builder Tabs Header */}
-                  <div className="p-3 border-b border-white/[0.06] bg-[#181817] shrink-0 space-y-2.5">
-                    <div className="flex items-center justify-between text-xs font-bold text-white">
+                  <div className="p-3 border-b border-rule bg-paper-2 shrink-0 space-y-2.5">
+                    <div className="flex items-center justify-between text-xs font-bold text-ink">
                       <span>Studio Builder</span>
-                      <span className="text-[10px] font-mono text-[#34D399]">100% Free Mode</span>
+                      <span className="text-[10px] font-mono text-accent">100% Free Mode</span>
                     </div>
 
-                    <div className="grid grid-cols-5 gap-1 bg-[#222220] p-1 rounded-xl border border-white/5">
+                    <div className="flex items-center gap-1 bg-paper-3 p-1 rounded-sm border border-rule">
                       {[
                         { id: "media", label: "Media", icon: Video },
                         { id: "text", label: "Text", icon: Type },
@@ -2575,11 +2713,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
                         <button
                           key={t.id}
                           onClick={() => setBuilderTab(t.id as any)}
-                          className={`py-1 text-[11px] font-medium rounded-lg flex items-center justify-center gap-1 transition-all ${
-                            builderTab === t.id ? "bg-[#181817] text-white shadow-sm" : "text-[#9E9E98] hover:text-white"
+                          className={`flex-1 py-1.5 px-1 text-[11px] font-medium rounded-lg flex items-center justify-center gap-1 transition-colors border-b-2 ${
+                            builderTab === t.id
+                              ? "bg-paper-2 text-ink border-accent shadow-sm"
+                              : "text-muted hover:text-ink border-transparent"
                           }`}
                         >
-                          <t.icon size={11} />
+                          <t.icon size={11} className={builderTab === t.id ? "text-accent" : ""} />
                           <span>{t.label}</span>
                         </button>
                       ))}
@@ -2595,65 +2735,65 @@ export const StudioView: React.FC<StudioViewProps> = ({
                           <button
                             onClick={() => fileUploadInputRef.current?.click()}
                             disabled={isUploadingLocalMedia}
-                            className="w-full py-3 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/10 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-all shadow-sm"
+                            className="w-full py-3 px-3 rounded-sm bg-white/[0.08] hover:bg-white/[0.14] border border-rule text-xs font-semibold text-ink flex items-center justify-center gap-2 transition-colors shadow-sm"
                           >
                             {isUploadingLocalMedia ? (
                               <>
-                                <RefreshCw size={14} className="animate-spin text-[#34D399]" />
+                                <RefreshCw size={14} className="animate-spin text-accent" />
                                 <span>Importing Media...</span>
                               </>
                             ) : (
                               <>
-                                <Plus size={14} className="text-[#34D399]" />
-                                <span>+ Upload Local Media</span>
+                                <Plus size={14} className="text-accent" />
+                                <span>Upload Media</span>
                               </>
                             )}
                           </button>
                         </div>
 
                         <div className="space-y-2">
-                          <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                          <div className="text-[10px] font-mono font-medium text-muted">
                             Local Project Assets ({assetsList.length})
                           </div>
                           {assetsList.length === 0 ? (
-                            <div className="text-center py-6 text-[#9E9E98] text-xs leading-relaxed">
+                            <div className="text-center py-6 text-muted text-xs leading-relaxed">
                               No footage added yet. Drag and drop any video, image, or audio from your computer.
                             </div>
                           ) : (
                             assetsList.map((a) => (
                               <div
                                 key={a.id || a.filename}
-                                className="bg-[#222220] border border-white/5 hover:border-white/20 p-2 rounded-xl flex items-center justify-between transition-colors gap-2"
+                                className="bg-paper-3 border border-rule hover:border-rule-2 p-2 rounded-sm flex items-center justify-between transition-colors gap-2"
                               >
                                 {/* Thumbnail Frame Preview */}
-                                <div className="w-14 h-10 rounded-lg bg-black/60 overflow-hidden shrink-0 flex items-center justify-center border border-white/10">
+                                <div className="w-14 h-10 rounded-lg bg-paper/80 overflow-hidden shrink-0 flex items-center justify-center border border-rule">
                                   {a.thumbnailUrl ? (
                                     <img src={a.thumbnailUrl} alt={a.filename} className="w-full h-full object-cover" />
                                   ) : a.has_video !== false ? (
-                                    <Video size={16} className="text-[#34D399]" />
+                                    <Video size={16} className="text-accent" />
                                   ) : (
-                                    <Music size={16} className="text-teal-400" />
+                                    <Music size={16} className="text-accent" />
                                   )}
                                 </div>
 
                                 <div className="min-w-0 flex-1">
-                                  <div className="text-xs font-semibold text-white truncate">{a.filename}</div>
-                                  <div className="text-[10px] text-zinc-400 font-mono mt-0.5">
-                                    {a.duration.toFixed(1)}s • {a.width ? `${a.width}×${a.height}` : "Audio"}
+                                  <div className="text-xs font-semibold text-ink truncate">{a.filename}</div>
+                                  <div className="text-[10px] text-muted font-mono mt-0.5">
+                                    {a.duration.toFixed(1)}s {a.width ? `${a.width}x${a.height}` : "Audio"}
                                   </div>
                                 </div>
 
                                 <div className="flex items-center gap-1 shrink-0">
                                   <button
                                     onClick={() => handleInsertAssetToTimeline(a)}
-                                    className="pill-mint text-[10px] py-1 px-2 font-bold"
+                                    className="pill-accent text-[10px] py-1 px-2 font-bold"
                                     title="Add to timeline at playhead"
                                   >
                                     + Add
                                   </button>
                                   <button
                                     onClick={() => handleDeleteAsset(a.id || a.filename)}
-                                    className="w-6 h-6 rounded-lg hover:bg-rose-950/60 text-zinc-500 hover:text-rose-400 flex items-center justify-center transition-colors"
+                                    className="w-6 h-6 rounded-lg hover:bg-rose-950/60 text-muted hover:text-error flex items-center justify-center transition-colors"
                                     title="Delete asset"
                                   >
                                     <Trash2 size={12} />
@@ -2672,25 +2812,25 @@ export const StudioView: React.FC<StudioViewProps> = ({
                         {/* 1-Click AI Auto-Captions Generator */}
                         <div
                           onClick={() => handleAgentSubmit("Generate synchronized dynamic kinetic Amber captions for this reel with serif emphasis.")}
-                          className="bg-gradient-to-r from-amber-500/15 via-emerald-500/10 to-amber-500/10 border border-amber-500/30 hover:border-amber-400/60 p-3 rounded-xl cursor-pointer transition-all hover:-translate-y-0.5 group shadow-lg"
+                          className="bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-amber-500/10 border border-amber-500/30 hover:border-amber-400/60 p-3 rounded-sm cursor-pointer transition-colors hover:-translate-y-0.5 group shadow-lg"
                         >
                           <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2">
-                              <Sparkles size={14} className="text-amber-400 animate-pulse" />
-                              <span className="text-xs font-bold text-white group-hover:text-amber-300 transition-colors">
+                              <Sparkles size={14} className="text-warning animate-pulse" />
+                              <span className="text-xs font-bold text-ink group-hover:text-warning transition-colors">
                                 AI Auto-Captions (1-Click)
                               </span>
                             </div>
-                            <span className="text-[9.5px] bg-amber-400/20 text-amber-300 px-2 py-0.5 rounded-full font-mono font-bold">
+                            <span className="text-[9.5px] bg-amber-400/20 text-warning px-2 py-0.5 rounded-full font-mono font-bold">
                               Kinetic
                             </span>
                           </div>
-                          <p className="text-[11px] text-zinc-300 mt-1 leading-relaxed">
+                          <p className="text-[11px] text-ink-2 mt-1 leading-relaxed">
                             Automatically place synchronized Amber Serif glow captions on Track 0.
                           </p>
                         </div>
 
-                        <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 pt-1">
+                        <div className="text-[10px] font-mono font-medium text-muted pt-1">
                           Manual Text Presets
                         </div>
                         {[
@@ -2698,20 +2838,20 @@ export const StudioView: React.FC<StudioViewProps> = ({
                           { id: "amber", title: "Add Amber Serif Caption", desc: "Luxury gold subtitle reveal", type: "amber" as const },
                           { id: "subtitle", title: "Add Kinetic Subtitle", desc: "Punchy subtitle bar with box", type: "subtitle" as const },
                           { id: "lower_third", title: "Add Lower Third", desc: "Speaker name & badge", type: "lower_third" as const },
-                          { id: "cta", title: "Add Call-to-Action Pill", desc: "Mint green button badge", type: "cta" as const },
+                          { id: "cta", title: "Add Call-to-Action Pill", desc: "Amber button badge", type: "cta" as const },
                         ].map((item) => (
                           <div
                             key={item.id}
                             onClick={() => handleAddTextPreset(item.type)}
-                            className="bg-[#222220] border border-white/5 hover:border-[#34D399]/50 p-3 rounded-xl cursor-pointer transition-all hover:-translate-y-0.5 group"
+                            className="bg-paper-3 border border-rule hover:border-accent/50 p-3 rounded-sm cursor-pointer transition-colors hover:-translate-y-0.5 group"
                           >
                             <div className="flex items-center justify-between">
-                              <span className="text-xs font-bold text-white group-hover:text-[#34D399] transition-colors">
+                              <span className="text-xs font-bold text-ink group-hover:text-accent transition-colors">
                                 {item.title}
                               </span>
-                              <Plus size={13} className="text-[#34D399]" />
+                              <Plus size={13} className="text-accent" />
                             </div>
-                            <p className="text-[11px] text-zinc-400 mt-0.5">{item.desc}</p>
+                            <p className="text-[11px] text-muted mt-0.5">{item.desc}</p>
                           </div>
                         ))}
                       </div>
@@ -2720,7 +2860,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     {/* 3. Styles Tab */}
                     {builderTab === "effects" && (
                       <div className="space-y-3">
-                        <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                        <div className="text-[10px] font-mono font-medium text-muted">
                           Caption &amp; Motion Presets
                         </div>
                         {[
@@ -2728,15 +2868,15 @@ export const StudioView: React.FC<StudioViewProps> = ({
                           { title: "Bold Hormozi Pop", prompt: "Apply bold yellow and white text pop with high contrast outline." },
                           { title: "Clean Lower Third", prompt: "Insert minimal slide-in speaker lower-third badge." },
                           { title: "Typewriter Terminal", prompt: "Apply green monospace typewriter letter reveal." },
-                          { title: "Neon Cyber", prompt: "Apply glowing mint outline card styles." },
+                          { title: "Neon Cyber", prompt: "Apply glowing amber outline card styles." },
                         ].map((eff) => (
                           <div
                             key={eff.title}
                             onClick={() => handleAgentSubmit(eff.prompt)}
-                            className="bg-[#222220] border border-white/5 hover:border-white/20 p-2.5 rounded-xl cursor-pointer transition-colors"
+                            className="bg-paper-3 border border-rule hover:border-rule-2 p-2.5 rounded-sm cursor-pointer transition-colors"
                           >
-                            <div className="text-xs font-bold text-white">{eff.title}</div>
-                            <div className="text-[11px] text-zinc-400 mt-0.5">{eff.prompt}</div>
+                            <div className="text-xs font-bold text-ink">{eff.title}</div>
+                            <div className="text-[11px] text-muted mt-0.5">{eff.prompt}</div>
                           </div>
                         ))}
                       </div>
@@ -2745,7 +2885,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     {/* 4. Canvas Tab */}
                     {builderTab === "canvas" && (
                       <div className="space-y-3">
-                        <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                        <div className="text-[10px] font-mono font-medium text-muted">
                           Aspect Ratio &amp; Canvas
                         </div>
 
@@ -2768,22 +2908,22 @@ export const StudioView: React.FC<StudioViewProps> = ({
                                   });
                                 }
                               }}
-                              className={`py-2 px-2.5 rounded-xl border text-xs font-medium text-left transition-all ${
+                              className={`py-2 px-2.5 rounded-sm border text-xs font-medium text-left transition-colors ${
                                 aspectRatio === ar.ratio
-                                  ? "bg-[#34D399]/15 border-[#34D399] text-[#34D399]"
-                                  : "bg-[#222220] border-white/10 text-zinc-400"
+                                  ? "bg-accent/15 border-accent text-accent"
+                                  : "bg-paper-3 border-rule text-muted"
                               }`}
                             >
                               <div className="font-bold">{ar.label}</div>
-                              <div className="text-[9px] font-mono text-zinc-500">{ar.w}×{ar.h}</div>
+                              <div className="text-[9px] font-mono text-muted">{ar.w}×{ar.h}</div>
                             </button>
                           ))}
                         </div>
 
                         <div>
-                          <label className="text-[10px] text-zinc-400 block mb-1">Canvas Background</label>
+                          <label className="text-[10px] text-muted block mb-1">Canvas Background</label>
                           <div className="flex items-center gap-2">
-                            {["#000000", "#0F0F0E", "#181817", "#0A0A10", "#1E1B4B"].map((c) => (
+                            {["#000000", "#0A0A0A", "#181817", "#0A0A10", "#1E1B4B"].map((c) => (
                               <button
                                 key={c}
                                 onClick={() => {
@@ -2801,8 +2941,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
                           </div>
                         </div>
 
-                        <div className="pt-2 border-t border-white/10">
-                          <label className="text-[10px] text-zinc-400 block mb-1">Project Duration (s)</label>
+                        <div className="pt-2 border-t border-rule">
+                          <label className="text-[10px] text-muted block mb-1">Project Duration (s)</label>
                           <div className="flex items-center gap-2">
                             <input
                               type="number"
@@ -2816,7 +2956,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                                   });
                                 }
                               }}
-                              className="w-24 bg-[#222220] border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white font-mono"
+                              className="w-24 bg-paper-3 border border-rule rounded-lg px-2.5 py-1 text-xs text-ink font-mono"
                             />
                             <button
                               onClick={() => {
@@ -2827,7 +2967,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                                 );
                                 handleUpdateTimeline({ ...timelineState, duration: Math.round(maxEnd * 10) / 10 });
                               }}
-                              className="pill-dark text-[10px] py-1 px-2.5 text-zinc-300 hover:text-white"
+                              className="pill-dark text-[10px] py-1 px-2.5 text-ink-2 hover:text-ink"
                             >
                               Fit to Clips
                             </button>
@@ -2878,30 +3018,30 @@ export const StudioView: React.FC<StudioViewProps> = ({
       {/* ── Bottom Multitrack Editor Bar ── */}
       <footer className="pt-2 shrink-0">
         {!isTimelineExpanded ? (
-          <div className="h-10 bg-[#181817] border border-white/[0.07] rounded-2xl px-4 flex items-center justify-between shadow-lg">
-            <span className="text-xs text-[#9E9E98] font-mono">
-              {timelineState?.width || 1920}×{timelineState?.height || 1080} • 30 FPS • {timelineState?.clips.length || 0} Clips
+          <div className="h-10 bg-paper-2 border border-rule rounded-sm px-4 flex items-center justify-between shadow-lg">
+            <span className="text-xs text-muted font-mono">
+              {timelineState?.width || 1920}x{timelineState?.height || 1080} — 30 fps — {timelineState?.clips.length || 0} clips
             </span>
             <button
               onClick={() => setIsTimelineExpanded(true)}
-              className="pill-dark text-xs py-1 px-3 flex items-center gap-1.5 text-[#F4F4F2]"
+              className="pill-dark text-xs py-1 px-3 flex items-center gap-1.5 text-ink"
             >
               <Sliders size={12} />
               <span>Show Multitrack Timeline</span>
             </button>
           </div>
         ) : (
-          <div className="h-[240px] bg-[#181817] border border-white/[0.07] rounded-2xl flex flex-col overflow-hidden shadow-2xl">
-            <div className="h-8 px-4 border-b border-white/[0.06] flex items-center justify-between shrink-0 bg-[#181817]">
-              <span className="text-xs font-semibold text-white flex items-center gap-2">
+          <div className="h-[276px] bg-paper-2 border border-rule rounded-sm flex flex-col overflow-hidden shadow-2xl">
+            <div className="h-8 px-4 border-b border-rule flex items-center justify-between shrink-0 bg-paper-2">
+              <span className="text-xs font-semibold text-ink flex items-center gap-2">
                 <span>Multitrack Editor</span>
-                <span className="text-[10px] font-mono text-[#34D399] bg-[#34D399]/10 px-2 py-0.5 rounded">
+                <span className="text-[10px] font-mono text-accent bg-accent/10 px-2 py-0.5 rounded">
                   Live Stage Sync
                 </span>
               </span>
               <button
                 onClick={() => setIsTimelineExpanded(false)}
-                className="text-[11px] text-[#9E9E98] hover:text-white"
+                className="text-[11px] text-muted hover:text-ink"
               >
                 Hide timeline
               </button>
@@ -2930,29 +3070,29 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
       {/* ── Universal Dual Export Modal (Module 5) ── */}
       {isExportModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#181817] border border-white/10 rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 bg-paper/90 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-paper-2 border border-rule rounded-sm p-6 max-w-md w-full shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Upload size={16} className="text-[#34D399]" />
+              <h3 className="text-base font-bold text-ink flex items-center gap-2">
+                <Upload size={16} className="text-accent" />
                 <span>Export Production Video</span>
               </h3>
               <button
                 onClick={() => !isExporting && setIsExportModalOpen(false)}
-                className="w-6 h-6 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center"
+                className="w-6 h-6 rounded-lg hover:bg-white/10 text-muted hover:text-ink flex items-center justify-center"
               >
                 <X size={14} />
               </button>
             </div>
 
             {/* Dual Export Mode Tabs */}
-            <div className="flex items-center p-1 bg-[#222220] rounded-xl border border-white/5">
+            <div className="flex items-center p-1 bg-paper-3 rounded-sm border border-rule">
               <button
                 onClick={() => setExportTab("video")}
                 className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5 ${
                   exportTab === "video"
-                    ? "bg-white text-black shadow"
-                    : "text-zinc-400 hover:text-white"
+                    ? "bg-white text-accent-ink shadow"
+                    : "text-muted hover:text-ink"
                 }`}
               >
                 <Film size={13} />
@@ -2962,8 +3102,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 onClick={() => setExportTab("zip")}
                 className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5 ${
                   exportTab === "zip"
-                    ? "bg-white text-black shadow"
-                    : "text-zinc-400 hover:text-white"
+                    ? "bg-white text-accent-ink shadow"
+                    : "text-muted hover:text-ink"
                 }`}
               >
                 <FileArchive size={13} />
@@ -2974,36 +3114,36 @@ export const StudioView: React.FC<StudioViewProps> = ({
             {exportTab === "video" ? (
               <>
                 <div className="space-y-2">
-                  <label className="text-xs font-semibold text-zinc-300">Rendering Mode</label>
+                  <label className="text-xs font-semibold text-ink-2">Rendering Mode</label>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       onClick={() => setExportMode("browser")}
-                      className={`p-3 rounded-xl border text-left transition-all ${
+                      className={`p-3 rounded-sm border text-left transition-colors ${
                         exportMode === "browser"
-                          ? "bg-[#34D399]/15 border-[#34D399] text-white"
-                          : "bg-[#222220] border-white/5 text-zinc-400 hover:text-white"
+                          ? "bg-accent/15 border-accent text-ink"
+                          : "bg-paper-3 border-rule text-muted hover:text-ink"
                       }`}
                     >
                       <div className="text-xs font-bold flex items-center gap-1">
                         <span>Browser On-Device</span>
-                        <span className="text-[9px] bg-[#34D399] text-black px-1.5 py-0.2 rounded font-mono">Free</span>
+                        <span className="text-[9px] bg-accent text-accent-ink px-1.5 py-0.2 rounded font-mono">Free</span>
                       </div>
-                      <div className="text-[10px] text-zinc-400 mt-1">Zero cost, instant client rendering via Canvas</div>
+                      <div className="text-[10px] text-muted mt-1">Zero cost, instant client rendering via Canvas</div>
                     </button>
 
                     <button
                       onClick={() => isBackendOnline && setExportMode("local_cli")}
                       disabled={!isBackendOnline}
-                      className={`p-3 rounded-xl border text-left transition-all ${
+                      className={`p-3 rounded-sm border text-left transition-colors ${
                         !isBackendOnline
-                          ? "opacity-40 cursor-not-allowed bg-[#222220] border-white/5 text-zinc-500"
+                          ? "opacity-40 cursor-not-allowed bg-paper-3 border-rule text-muted"
                           : exportMode === "local_cli"
-                          ? "bg-[#34D399]/15 border-[#34D399] text-white"
-                          : "bg-[#222220] border-white/5 text-zinc-400 hover:text-white"
+                          ? "bg-accent/15 border-accent text-ink"
+                          : "bg-paper-3 border-rule text-muted hover:text-ink"
                       }`}
                     >
                       <div className="text-xs font-bold">Local Pro CLI</div>
-                      <div className="text-[10px] text-zinc-400 mt-1">
+                      <div className="text-[10px] text-muted mt-1">
                         {isBackendOnline ? "HyperFrames headless Chrome + FFmpeg" : "Requires local FastAPI server"}
                       </div>
                     </button>
@@ -3012,12 +3152,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
                 {exportMode === "browser" && (
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-zinc-300">Quality</label>
+                    <label className="text-xs font-semibold text-ink-2">Quality</label>
                     <div className="flex gap-2">
                       <button
                         onClick={() => setExportResolution("1080p")}
                         className={`flex-1 py-1.5 text-xs rounded-lg border font-mono ${
-                          exportResolution === "1080p" ? "bg-white text-black font-bold" : "bg-[#222220] border-white/10 text-zinc-400"
+                          exportResolution === "1080p" ? "bg-white text-accent-ink font-bold" : "bg-paper-3 border-rule text-muted"
                         }`}
                       >
                         1080p Full HD
@@ -3025,7 +3165,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                       <button
                         onClick={() => setExportResolution("720p")}
                         className={`flex-1 py-1.5 text-xs rounded-lg border font-mono ${
-                          exportResolution === "720p" ? "bg-white text-black font-bold" : "bg-[#222220] border-white/10 text-zinc-400"
+                          exportResolution === "720p" ? "bg-white text-accent-ink font-bold" : "bg-paper-3 border-rule text-muted"
                         }`}
                       >
                         720p HD
@@ -3035,15 +3175,15 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 )}
 
                 {isExporting && exportProgress && (
-                  <div className="space-y-2 bg-[#222220] p-3 rounded-xl border border-white/10">
+                  <div className="space-y-2 bg-paper-3 p-3 rounded-sm border border-rule">
                     <div className="flex justify-between text-xs font-mono">
-                      <span className="text-[#34D399]">{exportProgress.statusText}</span>
-                      <span className="text-white font-bold">{exportProgress.progressPercent}%</span>
+                      <span className="text-accent">{exportProgress.statusText}</span>
+                      <span className="text-ink font-bold">{exportProgress.progressPercent}%</span>
                     </div>
                     <div className="w-full h-2 bg-white/10 rounded-full overflow-hidden">
                       <div
                         style={{ width: `${exportProgress.progressPercent}%` }}
-                        className="h-full bg-[#34D399] transition-all duration-150"
+                        className="h-full bg-accent transition-colors duration-150"
                       />
                     </div>
                   </div>
@@ -3053,14 +3193,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   <button
                     onClick={() => setIsExportModalOpen(false)}
                     disabled={isExporting}
-                    className="pill-dark text-xs py-2 px-4 text-zinc-400 hover:text-white"
+                    className="pill-dark text-xs py-2 px-4 text-muted hover:text-ink"
                   >
                     Cancel
                   </button>
                   <button
                     onClick={handleStartExport}
                     disabled={isExporting}
-                    className="pill-mint text-xs py-2 px-5 font-bold flex items-center gap-2"
+                    className="pill-accent text-xs py-2 px-5 font-bold flex items-center gap-2"
                   >
                     {isExporting ? (
                       <>
@@ -3079,19 +3219,19 @@ export const StudioView: React.FC<StudioViewProps> = ({
             ) : (
               /* ZIP Project Bundle Export Tab */
               <div className="space-y-3">
-                <div className="bg-[#222220] border border-white/5 rounded-xl p-3.5 space-y-2 text-xs text-zinc-300">
-                  <p className="font-semibold text-white flex items-center gap-1.5">
-                    <FileArchive size={14} className="text-[#34D399]" />
+                <div className="bg-paper-3 border border-rule rounded-sm p-3.5 space-y-2 text-xs text-ink-2">
+                  <p className="font-semibold text-ink flex items-center gap-1.5">
+                    <FileArchive size={14} className="text-accent" />
                     <span>HyperFrames CLI Project Bundle</span>
                   </p>
-                  <p className="text-[11px] text-zinc-400 leading-relaxed">
+                  <p className="text-[11px] text-muted leading-relaxed">
                     Downloads an independent, self-contained project package that can be compiled headlessly anywhere using the HyperFrames CLI:
                   </p>
-                  <ul className="text-[10.5px] font-mono text-zinc-400 space-y-1 list-disc pl-4">
-                    <li><code className="text-[#34D399]">index.html</code> (Deterministic DOM layout)</li>
-                    <li><code className="text-[#34D399]">meta.json</code> (Aspect ratio, FPS, duration)</li>
-                    <li><code className="text-[#34D399]">STORYBOARD.md</code> &amp; <code className="text-[#34D399]">frame.md</code> (Tokens)</li>
-                    <li><code className="text-[#34D399]">render.sh</code> (CLI headless render script)</li>
+                  <ul className="text-[10.5px] font-mono text-muted space-y-1 list-disc pl-4">
+                    <li><code className="text-accent">index.html</code> (Deterministic DOM layout)</li>
+                    <li><code className="text-accent">meta.json</code> (Aspect ratio, FPS, duration)</li>
+                    <li><code className="text-accent">STORYBOARD.md</code> &amp; <code className="text-accent">frame.md</code> (Tokens)</li>
+                    <li><code className="text-accent">render.sh</code> (CLI headless render script)</li>
                   </ul>
                 </div>
 
@@ -3099,14 +3239,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   <button
                     onClick={() => setIsExportModalOpen(false)}
                     disabled={isExporting}
-                    className="pill-dark text-xs py-2 px-4 text-zinc-400 hover:text-white"
+                    className="pill-dark text-xs py-2 px-4 text-muted hover:text-ink"
                   >
                     Cancel
                   </button>
                   <button
                     onClick={handleExportZipBundle}
                     disabled={isExporting}
-                    className="pill-mint text-xs py-2.5 px-5 font-bold flex items-center gap-2"
+                    className="pill-accent text-xs py-2.5 px-5 font-bold flex items-center gap-2"
                   >
                     {isExporting ? (
                       <>
@@ -3129,23 +3269,23 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
       {/* ── BYOK API Key Settings Modal (Phase 5) ── */}
       {isByokModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#181817] border border-white/10 rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 bg-paper/90 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-paper-2 border border-rule rounded-sm p-6 max-w-md w-full shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Key size={16} className="text-[#34D399]" />
+              <h3 className="text-base font-bold text-ink flex items-center gap-2">
+                <Key size={16} className="text-accent" />
                 <span>AI Director API Keys (BYOK)</span>
               </h3>
               <button
                 onClick={() => setIsByokModalOpen(false)}
-                className="w-6 h-6 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center"
+                className="w-6 h-6 rounded-lg hover:bg-white/10 text-muted hover:text-ink flex items-center justify-center"
               >
                 <X size={14} />
               </button>
             </div>
 
-            <div className="text-xs text-zinc-400 leading-relaxed bg-[#222220] p-3 rounded-xl border border-white/5 space-y-1">
-              <p className="text-white font-semibold">100% Free Gemini API Available</p>
+            <div className="text-xs text-muted leading-relaxed bg-paper-3 p-3 rounded-sm border border-rule space-y-1">
+              <p className="text-ink font-semibold">100% Free Gemini API Available</p>
               <p>
                 Get a free API key from Google AI Studio in 10 seconds.
               </p>
@@ -3153,7 +3293,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 href="https://aistudio.google.com/app/apikey"
                 target="_blank"
                 rel="noreferrer"
-                className="text-[#34D399] hover:underline flex items-center gap-1 font-mono text-[11px] pt-1"
+                className="text-accent hover:underline flex items-center gap-1 font-mono text-[11px] pt-1"
               >
                 <span>Get Free Gemini Key (aistudio.google.com)</span>
                 <ExternalLink size={11} />
@@ -3162,11 +3302,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
             <div className="space-y-3">
               <div>
-                <label className="text-xs font-semibold text-zinc-300 block mb-1">Provider</label>
+                <label className="text-xs font-semibold text-ink-2 block mb-1">Provider</label>
                 <select
                   value={byokSettings.provider}
                   onChange={(e) => setByokState({ ...byokSettings, provider: e.target.value as any })}
-                  className="w-full bg-[#222220] border border-white/10 rounded-xl px-3 py-2 text-xs text-white outline-none"
+                  className="w-full bg-paper-3 border border-rule rounded-sm px-3 py-2 text-xs text-ink outline-none"
                 >
                   <option value="gemini">Google Gemini (Default: gemini-2.5-flash / Free)</option>
                   <option value="openai">OpenAI (gpt-4o / gpt-4o-mini)</option>
@@ -3178,13 +3318,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-zinc-300 block mb-1">API Key</label>
+                <label className="text-xs font-semibold text-ink-2 block mb-1">API Key</label>
                 <input
                   type="password"
                   placeholder="AIzaSy... or AQ... or sk-..."
                   value={byokSettings.apiKey}
                   onChange={(e) => setByokState({ ...byokSettings, apiKey: e.target.value })}
-                  className="w-full bg-[#222220] border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none"
+                  className="w-full bg-paper-3 border border-rule rounded-sm px-3 py-2 text-xs text-ink font-mono outline-none"
                 />
               </div>
 
@@ -3192,11 +3332,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
               {byokSettings.provider === "gemini" && (
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-zinc-300">Gemini Model</label>
+                    <label className="text-xs font-semibold text-ink-2">Gemini Model</label>
                     <button
                       type="button"
                       onClick={() => setIsCustomModel(!isCustomModel)}
-                      className="text-[10px] text-[#34D399] hover:underline font-mono"
+                      className="text-[10px] text-accent hover:underline font-mono"
                     >
                       {isCustomModel ? "Pick from verified" : "+ Custom Model ID"}
                     </button>
@@ -3208,13 +3348,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
                       placeholder="e.g. gemini-3.8-flash, gemini-3.5-flash-lite"
                       value={byokSettings.model || ""}
                       onChange={(e) => setByokState({ ...byokSettings, model: e.target.value })}
-                      className="w-full bg-[#222220] border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none"
+                      className="w-full bg-paper-3 border border-rule rounded-sm px-3 py-2 text-xs text-ink font-mono outline-none"
                     />
                   ) : (
                     <select
                       value={byokSettings.model || "gemini-3.8-flash"}
                       onChange={(e) => setByokState({ ...byokSettings, model: e.target.value })}
-                      className="w-full bg-[#222220] border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none"
+                      className="w-full bg-paper-3 border border-rule rounded-sm px-3 py-2 text-xs text-ink font-mono outline-none"
                     >
                       {(byokSettings.discoveredModels && byokSettings.discoveredModels.length > 0
                         ? byokSettings.discoveredModels
@@ -3226,14 +3366,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
                       ))}
                     </select>
                   )}
-                  <p className="text-[10px] text-zinc-500 mt-1">
+                  <p className="text-[10px] text-muted mt-1">
                     Auto-fallback cascade enabled: tries modern flash models first with x-goog-api-key header.
                   </p>
                 </div>
               )}
 
               {byokStatusText && (
-                <div className="text-xs font-mono p-2 rounded-lg bg-[#222220] text-zinc-300 border border-white/5 break-all">
+                <div className="text-xs font-mono p-2 rounded-lg bg-paper-3 text-ink-2 border border-rule break-all">
                   {byokStatusText}
                 </div>
               )}
@@ -3246,7 +3386,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   saveByokSettings({ provider: "gemini", apiKey: "" });
                   setByokStatusText("Cleared. Running on free rules.");
                 }}
-                className="pill-dark text-xs py-2 px-3 text-zinc-400 hover:text-rose-400"
+                className="pill-dark text-xs py-2 px-3 text-muted hover:text-error"
               >
                 Clear Key
               </button>
@@ -3254,7 +3394,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 <button
                   onClick={handleTestAndSaveKey}
                   disabled={isTestingKey}
-                  className="pill-mint text-xs py-2 px-4 font-bold flex items-center gap-1.5"
+                  className="pill-accent text-xs py-2 px-4 font-bold flex items-center gap-1.5"
                 >
                   {isTestingKey && <RefreshCw size={12} className="animate-spin" />}
                   <span>{byokSettings.provider === "gemini" ? "Verify Key & Load Models" : "Test & Save Key"}</span>
