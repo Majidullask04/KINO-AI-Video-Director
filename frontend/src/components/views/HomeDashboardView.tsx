@@ -17,7 +17,7 @@ import {
   MoreHorizontal,
 } from "lucide-react";
 import { Project } from "@/types";
-import { BrandLogo } from "../BrandLogo";
+import { BrandLogo, SearchingLogo } from "../BrandLogo";
 import { BrandKitsDrawer } from "../BrandKitsDrawer";
 import { SettingsDoctorModal } from "../SettingsDoctorModal";
 import { deleteProject, checkBackendAvailability } from "@/lib/storage-adapter";
@@ -105,10 +105,10 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
             <div className="flex items-center gap-1 text-muted">
               <button
                 onClick={() => setSearchQuery(searchQuery ? "" : " ")}
-                className="w-7 h-7 hover:bg-paper-3 hover:text-ink flex items-center justify-center transition-colors"
+                className="w-7 h-7 hover:bg-paper-3 hover:text-ink flex items-center justify-center transition-colors rounded"
                 title="Search projects"
               >
-                <Search size={14} />
+                <SearchingLogo size={15} active={searchQuery !== ""} />
               </button>
               <button
                 onClick={handleLetsGo}

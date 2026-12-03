@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { Search, Plus, ArrowRight, Film } from "lucide-react";
+import { Plus, ArrowRight, Film } from "lucide-react";
+import { SearchingLogo } from "../BrandLogo";
 import { Project, formatSMPTE } from "@/types";
 import { DEMO_REFERENCE_VIDEO } from "@/utils/media";
 
@@ -58,7 +59,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               width: "260px",
             }}
           >
-            <Search size={13} color="#71717A" />
+            <SearchingLogo size={14} active={projectSearch.length > 0} />
             <input
               type="text"
               placeholder="Filter productions..."
