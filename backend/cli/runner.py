@@ -77,6 +77,58 @@ def get_augmented_env() -> Dict[str, str]:
 
 # Prerequisites probing spawns 4 subprocesses (including `npx`, which costs seconds).
 # The result is stable enough to cache briefly so /api/health stays instant.
+    _prereq_cache = None
+    _prereq_cache_at = 0.0
+
+
+def get_preferred_ffmpeg_path() -> str:
+    """Resolves the highest-capability FFmpeg binary using get_augmented_env() PATH."""
+    env = get_augmented_env()
+    found = shutil.which("ffmpeg", path=env.get("PATH"))
+    if found:
+        return found
+    return os.path.join(BIN_DIR, "ffmpeg")
+
+
+def get_media_ai_capabilities() -> Dict[str, Any]:
+    """Reports yt-dlp and openai-whisper availability, version, and active compute device."""
+    yt_dlp_available = False
+    yt_dlp_version = None
+    try:
+        import yt_dlp  # type: ignore
+        yt_dlp_available = True
+        yt_dlp_version = getattr(yt_dlp, "version", None)
+        if yt_dlp_version is not None:
+            yt_dlp_version = getattr(yt_dlp_version, "__version__", str(yt_dlp_version))
+    except Exception:
+        pass
+
+    whisper_available = False
+    whisper_device = "cpu"
+    whisper_model = "base"
+    try:
+        import whisper  # type: ignore
+        whisper_available = True
+        try:
+            import torch  # type: ignore
+            if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+                whisper_device = "mps"
+            elif torch.cuda.is_available():
+                whisper_device = "cuda"
+        except Exception:
+            whisper_device = "cpu"
+    except Exception:
+        pass
+
+    return {
+        "yt_dlp_available": yt_dlp_available,
+        "yt_dlp_version": yt_dlp_version,
+        "whisper_available": whisper_available,
+        "whisper_device": whisper_device,
+        "whisper_model": whisper_model,
+        "ffmpeg_bin": get_preferred_ffmpeg_path(),
+    }
+
 PREREQ_CACHE_TTL_SECONDS = 30.0
 _prereq_cache: Optional[Dict[str, Any]] = None
 _prereq_cache_at = 0.0
@@ -158,6 +210,7 @@ def check_system_prerequisites(force: bool = False) -> Dict[str, Any]:
 
     ready = node_valid and ffmpeg_available and ffprobe_available
 
+    caps = get_media_ai_capabilities()
     result = {
         "status": "ready" if ready else "incomplete",
         "node_version": node_version,
@@ -169,6 +222,11 @@ def check_system_prerequisites(force: bool = False) -> Dict[str, Any]:
         "hyperframes_available": hyperframes_available,
         "hyperframes_version": hyperframes_version,
         "ffmpeg_skill_available": ffmpeg_skill_available,
+        "yt_dlp_available": caps["yt_dlp_available"],
+        "yt_dlp_version": caps["yt_dlp_version"],
+        "whisper_available": caps["whisper_available"],
+        "whisper_device": caps["whisper_device"],
+        "whisper_model": caps["whisper_model"],
         "platform": sys.platform,
         "bin_dir": BIN_DIR
     }

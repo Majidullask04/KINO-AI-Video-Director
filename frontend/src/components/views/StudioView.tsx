@@ -83,7 +83,7 @@ import { CheckpointHistoryModal } from "../CheckpointHistoryModal";
 import { HyperFramesLintModal } from "../HyperFramesLintModal";
 import { BrandKitsDrawer } from "../BrandKitsDrawer";
 import { SettingsDoctorModal } from "../SettingsDoctorModal";
-import { API_BASE } from "@/utils/media";
+import { API_BASE, backendMediaUrl } from "@/utils/media";
 import {
   getTimeline,
   saveTimeline,
@@ -120,11 +120,14 @@ import {
   generateVisualLook,
   saveBackendSettings,
   applyVerifiedAssetToTimeline,
+  ingestUrlStream,
   QuickSkillPreset,
   SkillDoctorReport,
   SkillLogEvent,
 } from "@/lib/ffmpeg-skills";
 import { AgenticSkillsPanel } from "@/components/AgenticSkillsPanel";
+import { HairlineFigure } from "@/components/HairlineFigure";
+import { TabList, Tab } from "@astryxdesign/core/TabList";
 import { TranscriptEditorPanel } from "@/components/TranscriptEditorPanel";
 import { useStudioStore } from "@/store/useStudioStore";
 
@@ -258,9 +261,13 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // Custom Model Toggle in BYOK Modal
   const [isCustomModel, setIsCustomModel] = useState<boolean>(false);
 
-  // Local Media Assets Bin
+  // Local Media Assets Bin & URL Ingest
   const [assetsList, setAssetsList] = useState<LocalAssetRecord[]>([]);
   const [isUploadingLocalMedia, setIsUploadingLocalMedia] = useState<boolean>(false);
+  const [ingestUrlInput, setIngestUrlInput] = useState<string>("");
+  const [ingestAudioOnly, setIngestAudioOnly] = useState<boolean>(false);
+  const [isIngestingUrl, setIsIngestingUrl] = useState<boolean>(false);
+  const [ingestStatusText, setIngestStatusText] = useState<string>("");
 
   // Agent Chat Messages
   const [agentMessages, setAgentMessages] = useState<AgentLogMessage[]>([
@@ -312,14 +319,22 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const handleRetryDoctor = useCallback(async () => {
     setIsCheckingDoctor(true);
     try {
-      const online = await checkBackendAvailability();
-      setIsBackendOnline(online);
-      if (online) {
-        const rep = await fetchSkillDoctor(true);
-        setDoctorReport(rep);
-      } else {
-        setDoctorReport({ ok: false, error: "Local Worker Offline" });
-      }
+      const checkWithTimeout = Promise.race([
+        (async () => {
+          const online = await checkBackendAvailability(true);
+          setIsBackendOnline(online);
+          if (online) {
+            return await fetchSkillDoctor(true);
+          }
+          return { ok: false, error: "Local Worker Offline" } as SkillDoctorReport;
+        })(),
+        new Promise<SkillDoctorReport>((resolve) =>
+          setTimeout(() => resolve({ ok: false, error: "Local Worker Offline" }), 4000)
+        ),
+      ]);
+      const rep = await checkWithTimeout;
+      setIsBackendOnline(Boolean(rep.ok));
+      setDoctorReport(rep);
     } finally {
       setIsCheckingDoctor(false);
     }
@@ -327,20 +342,41 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
   // ── 1. Initial Load & Sync ──
   useEffect(() => {
+    let active = true;
     setIsCheckingDoctor(true);
+    const timeoutId = setTimeout(() => {
+      if (active) {
+        setIsBackendOnline(false);
+        setDoctorReport((prev) => prev || { ok: false, error: "Local Worker Offline" });
+        setIsCheckingDoctor(false);
+      }
+    }, 4000);
+
     checkBackendAvailability().then((online) => {
+      if (!active) return;
       setIsBackendOnline(online);
       if (online) {
         fetchSkillDoctor()
-          .then(setDoctorReport)
-          .finally(() => setIsCheckingDoctor(false));
+          .then((rep) => {
+            if (active) setDoctorReport(rep);
+          })
+          .finally(() => {
+            clearTimeout(timeoutId);
+            if (active) setIsCheckingDoctor(false);
+          });
       } else {
+        clearTimeout(timeoutId);
         setDoctorReport({ ok: false, error: "Local Worker Offline" });
         setIsCheckingDoctor(false);
       }
     });
+
     const savedByok = getByokSettings();
     setByokState(savedByok);
+    return () => {
+      active = false;
+      clearTimeout(timeoutId);
+    };
   }, []);
 
   useEffect(() => {
@@ -1428,33 +1464,16 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   </button>
                 </div>
 
-                {/* 2-Tab Switcher: AI Director | Skills (42) */}
-                <div className="grid grid-cols-2 gap-1 bg-paper-3 p-1 rounded-sm border border-rule">
-                  <button
-                    type="button"
-                    onClick={() => setLeftPanelTab("chat")}
-                    className={`py-1.5 text-xs font-medium rounded-lg flex items-center justify-center gap-1.5 transition-colors ${
-                      leftPanelTab === "chat"
-                        ? "bg-paper-2 text-ink border border-rule shadow-sm"
-                        : "text-muted hover:text-ink"
-                    }`}
-                  >
-                    <Sparkles size={12} className={leftPanelTab === "chat" ? "text-accent" : ""} />
-                    <span>AI Director</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLeftPanelTab("skills")}
-                    className={`py-1.5 text-xs font-medium rounded-lg flex items-center justify-center gap-1.5 transition-colors ${
-                      leftPanelTab === "skills"
-                        ? "bg-paper-2 text-ink border border-rule shadow-sm"
-                        : "text-muted hover:text-ink"
-                    }`}
-                  >
-                    <Cpu size={12} className={leftPanelTab === "skills" ? "text-accent" : ""} />
-                    <span>Skills (42)</span>
-                  </button>
-                </div>
+                {/* 2-Tab Switcher: AI Director | Skills (42) (Astryx TabList) */}
+                <TabList
+                  value={leftPanelTab}
+                  onChange={(v) => setLeftPanelTab(v as "chat" | "skills")}
+                  size="sm"
+                  layout="fill"
+                >
+                  <Tab value="chat" label="AI Director" icon={<Sparkles size={12} />} />
+                  <Tab value="skills" label="Skills (42)" icon={<Cpu size={12} />} />
+                </TabList>
               </div>
 
               {leftPanelTab === "skills" ? (
@@ -1942,16 +1961,16 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     />
                   )}
 
-                  {/* Empty Stage Placeholder Guide with Direct CTA */}
+                  {/* Empty Stage Placeholder Guide with Interactive Hairline Figure */}
                   {!activeT1Clip && activeT2Clips.length === 0 && activeT0Clips.length === 0 && (
-                    <div className="text-center p-6 text-muted space-y-3 z-20">
-                      <Film size={32} className="mx-auto text-muted" />
+                    <div className="text-center p-6 text-muted space-y-3 z-20 flex flex-col items-center">
+                      <HairlineFigure kind="exploded" label="Drop video or add from Media Bin" showCaption={false} />
                       <div>
-                        <p className="text-xs font-semibold text-ink">No active media at this timestamp</p>
+                        <p className="text-xs font-medium text-ink">No active media at this timestamp</p>
                         <p className="text-[11px] mt-1 text-muted">
                           {assetsList.length > 0
                             ? "Add an asset from your project bin or drag a file here."
-                            : "Drop a video from your computer or click + Upload Media."}
+                            : "Drop video or click + Upload Media."}
                         </p>
                       </div>
                       {assetsList.length > 0 ? (
@@ -2751,6 +2770,98 @@ export const StudioView: React.FC<StudioViewProps> = ({
                           </button>
                         </div>
 
+                        {/* Direct URL Ingest (yt-dlp) */}
+                        <div className="bg-paper border border-rule rounded-md p-2.5 space-y-2">
+                          <div className="flex items-center justify-between text-[10px] font-mono text-muted">
+                            <span>Import from URL (yt-dlp)</span>
+                            <label className="flex items-center gap-1 cursor-pointer text-ink-2">
+                              <input
+                                type="checkbox"
+                                checked={ingestAudioOnly}
+                                onChange={(e) => setIngestAudioOnly(e.target.checked)}
+                                className="accent-[#10B981]"
+                              />
+                              <span>Audio only</span>
+                            </label>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="url"
+                              value={ingestUrlInput}
+                              onChange={(e) => setIngestUrlInput(e.target.value)}
+                              placeholder="https://youtube.com/watch?v=..."
+                              disabled={isIngestingUrl}
+                              className="flex-1 min-w-0 bg-paper-3 border border-rule focus:border-accent rounded px-2 py-1.5 text-xs text-ink placeholder-muted outline-none"
+                            />
+                            <button
+                              type="button"
+                              disabled={isIngestingUrl || !ingestUrlInput.trim()}
+                              onClick={async () => {
+                                const url = ingestUrlInput.trim();
+                                if (!url || !activeProject) return;
+                                setIsIngestingUrl(true);
+                                setIngestStatusText("Starting download...");
+                                try {
+                                  const finalEvt = await ingestUrlStream(
+                                    activeProject.id,
+                                    url,
+                                    { audioOnly: ingestAudioOnly, autoAddToTimeline: true },
+                                    (evt) => {
+                                      if (evt.event === "download_progress") {
+                                        const pct = evt.percent != null ? `${evt.percent}%` : "";
+                                        const spd = evt.speed ? ` · ${evt.speed}` : "";
+                                        setIngestStatusText(
+                                          evt.status === "merging"
+                                            ? "Merging with FFmpeg..."
+                                            : `Downloading ${pct}${spd}`
+                                        );
+                                      } else if (evt.message) {
+                                        setIngestStatusText(evt.message);
+                                      }
+                                    }
+                                  );
+                                  if (finalEvt?.event === "ingest_error") {
+                                    throw new Error(finalEvt.error || "Ingest failed");
+                                  }
+                                  if (finalEvt?.asset) {
+                                    const a = finalEvt.asset;
+                                    const newRec: LocalAssetRecord = {
+                                      id: a.id,
+                                      filename: a.filename,
+                                      url: backendMediaUrl(a.url),
+                                      duration: a.duration || 8,
+                                      width: a.width || 1920,
+                                      height: a.height || 1080,
+                                      fps: a.fps || 30,
+                                      has_video: a.media_type !== "audio",
+                                      has_audio: true,
+                                      created_at: Date.now(),
+                                    };
+                                    setAssetsList((prev) => [newRec, ...prev]);
+                                    handleInsertAssetToTimeline(newRec);
+                                    setIngestUrlInput("");
+                                    setIngestStatusText("Imported and added to timeline");
+                                  }
+                                } catch (err) {
+                                  setIngestStatusText(
+                                    err instanceof Error ? err.message : "URL import failed"
+                                  );
+                                } finally {
+                                  setIsIngestingUrl(false);
+                                }
+                              }}
+                              className="px-2.5 py-1.5 rounded bg-accent hover:bg-accent-hover text-[#0B0D10] text-xs font-semibold disabled:opacity-40 transition-colors shrink-0"
+                            >
+                              {isIngestingUrl ? "..." : "Import"}
+                            </button>
+                          </div>
+                          {ingestStatusText && (
+                            <div className="text-[10px] font-mono text-muted truncate tabular-nums">
+                              {ingestStatusText}
+                            </div>
+                          )}
+                        </div>
+
                         <div className="space-y-2">
                           <div className="text-[10px] font-mono font-medium text-muted">
                             Local Project Assets ({assetsList.length})
@@ -3031,7 +3142,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
             </button>
           </div>
         ) : (
-          <div className="h-[276px] bg-paper-2 border border-rule rounded-sm flex flex-col overflow-hidden shadow-2xl">
+          <div className="h-[316px] bg-paper-2 border border-rule rounded-sm flex flex-col overflow-hidden shadow-2xl">
             <div className="h-8 px-4 border-b border-rule flex items-center justify-between shrink-0 bg-paper-2">
               <span className="text-xs font-semibold text-ink flex items-center gap-2">
                 <span>Multitrack Editor</span>
@@ -3047,7 +3158,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
               </button>
             </div>
 
-            <div className="flex-1 min-h-0">
+            <div className="flex-1 min-h-0 overflow-y-auto">
               <StudioTimeline
                 timeline={timelineState || undefined}
                 onUpdateTimeline={handleUpdateTimeline}

@@ -195,3 +195,19 @@ def test_ffmpeg_doctor_reports_42_tools_usable(fake_firebase):
     tools = data.get("tools", {})
     assert len(tools) == 42
     assert sum(1 for v in tools.values() if v.get("usable")) == 42
+    assert data.get("yt_dlp_available") is True
+    assert data.get("whisper_available") is True
+
+
+def test_ytdlp_url_validation_and_auth_guard(fake_firebase):
+    from backend.ingest.ytdlp_service import validate_ingest_url
+    from backend.main import app
+
+    assert validate_ingest_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ").startswith("https://")
+    for bad in ("file:///etc/passwd", "/tmp/local.mp4", "https://example.com;rm -rf /", "http://127.0.0.1:8001/secret"):
+        with pytest.raises(ValueError):
+            validate_ingest_url(bad)
+
+    client = TestClient(app)
+    r = client.post("/api/ingest/url", json={"project_id": "p1", "url": "https://example.com/v.mp4"})
+    assert r.status_code == 401

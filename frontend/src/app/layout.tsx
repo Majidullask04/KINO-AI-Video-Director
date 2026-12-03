@@ -1,6 +1,8 @@
+import "@astryxdesign/core/reset.css";
 import "./globals.css";
 import type { Metadata } from "next";
 import { AuthGate } from "@/components/AuthGate";
+import { KinoThemeProvider } from "@/components/KinoThemeProvider";
 
 export const metadata: Metadata = {
   title: "KINO — AI Video Director",
@@ -23,7 +25,9 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-full flex flex-col bg-paper text-ink font-sans antialiased">
-        <AuthGate>{children}</AuthGate>
+        <KinoThemeProvider>
+          <AuthGate>{children}</AuthGate>
+        </KinoThemeProvider>
       </body>
     </html>
   );

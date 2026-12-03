@@ -6,9 +6,12 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "astryx": "astryx"
   },
   "dependencies": {
+    "@astryxdesign/core": "^0.7.17",
+    "@lucasmarkes/hairline": "^0.5.1",
     "firebase": "^13.4.0",
     "jszip": "^3.10.2",
     "lucide-react": "^1.59.0",

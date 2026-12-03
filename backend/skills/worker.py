@@ -20,7 +20,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
 
-from backend.cli.runner import get_augmented_env
+from backend.cli.runner import get_augmented_env, get_media_ai_capabilities
 from backend.projects.manager import get_project_dir, generate_project_manifest, probe_media_file
 from backend.db import (
     upsert_asset,
@@ -116,6 +116,14 @@ def get_doctor_status(force: bool = False) -> Dict[str, Any]:
         data = json.loads(res.stdout) if res.stdout.strip() else {}
         if not data:
             data = {"ok": False, "error": res.stderr.strip() or "Empty doctor output", "tools": {}}
+        caps = get_media_ai_capabilities()
+        data.update({
+            "yt_dlp_available": caps["yt_dlp_available"],
+            "yt_dlp_version": caps["yt_dlp_version"],
+            "whisper_available": caps["whisper_available"],
+            "whisper_device": caps["whisper_device"],
+            "whisper_model": caps["whisper_model"],
+        })
         _DOCTOR_CACHE = dict(data)
         _DOCTOR_CACHE_AT = now
         return data
@@ -811,44 +819,83 @@ def transcribe_asset(
             except Exception:
                 pass
 
-    # Run _common.asr in an isolated subprocess so any sys.exit() in die_* is cleanly captured
+    # Run _common.asr or openai-whisper in an isolated subprocess with FFmpeg 9.1+ on PATH
     runner_code = """
 import json, sys, tempfile, os
 sys.path.insert(0, sys.argv[1])
-from _common import asr
 video = sys.argv[2]
 lang = sys.argv[3] if sys.argv[3] else None
-with tempfile.NamedTemporaryFile(suffix=".srt", delete=False) as tf:
-    srt_path = tf.name
-try:
-    res = asr.transcribe_result(video, srt_path, lang, None)
-    words = []
+
+def run_openai_whisper():
+    import whisper, torch
+    device = "mps" if (getattr(torch.backends, "mps", None) and torch.backends.mps.is_available()) else ("cuda" if torch.cuda.is_available() else "cpu")
     try:
-        wres = asr.transcribe_words_result(video, lang, None)
-        words = list(wres.words or [])
-    except SystemExit:
-        words = []
+        model = whisper.load_model("base", device=device)
     except Exception:
-        words = []
+        device = "cpu"
+        model = whisper.load_model("base", device="cpu")
+    res = model.transcribe(video, language=lang, word_timestamps=True, fp16=(device == "cuda"))
     segments = []
-    for idx, (st, en, txt) in enumerate(res.cues or []):
-        seg_words = [w for w in words if w.get("start", 0) >= st - 0.05 and w.get("end", 0) <= en + 0.05]
+    for idx, seg in enumerate(res.get("segments") or []):
+        seg_words = [
+            {
+                "word": str(w.get("word", "")).strip(),
+                "start": round(float(w.get("start", 0.0)), 3),
+                "end": round(float(w.get("end", 0.0)), 3),
+            }
+            for w in (seg.get("words") or [])
+            if str(w.get("word", "")).strip()
+        ]
         segments.append({
             "id": f"seg-{idx + 1}",
-            "start": round(float(st), 3),
-            "end": round(float(en), 3),
-            "text": str(txt).strip(),
+            "start": round(float(seg.get("start", 0.0)), 3),
+            "end": round(float(seg.get("end", 0.0)), 3),
+            "text": str(seg.get("text", "")).strip(),
             "words": seg_words,
         })
-    print(json.dumps({
+    return {
         "ok": True,
-        "engine": res.engine,
-        "language": res.language or lang or "auto",
+        "engine": f"openai-whisper:{device}",
+        "language": res.get("language") or lang or "auto",
         "segments": segments,
-    }))
-finally:
-    if os.path.exists(srt_path):
-        os.remove(srt_path)
+    }
+
+try:
+    import whisper  # prefer openai/whisper when installed for accurate word-level timestamps
+    print(json.dumps(run_openai_whisper()))
+except Exception:
+    from _common import asr
+    with tempfile.NamedTemporaryFile(suffix=".srt", delete=False) as tf:
+        srt_path = tf.name
+    try:
+        res = asr.transcribe_result(video, srt_path, lang, None)
+        words = []
+        try:
+            wres = asr.transcribe_words_result(video, lang, None)
+            words = list(wres.words or [])
+        except SystemExit:
+            words = []
+        except Exception:
+            words = []
+        segments = []
+        for idx, (st, en, txt) in enumerate(res.cues or []):
+            seg_words = [w for w in words if w.get("start", 0) >= st - 0.05 and w.get("end", 0) <= en + 0.05]
+            segments.append({
+                "id": f"seg-{idx + 1}",
+                "start": round(float(st), 3),
+                "end": round(float(en), 3),
+                "text": str(txt).strip(),
+                "words": seg_words,
+            })
+        print(json.dumps({
+            "ok": True,
+            "engine": res.engine,
+            "language": res.language or lang or "auto",
+            "segments": segments,
+        }))
+    finally:
+        if os.path.exists(srt_path):
+            os.remove(srt_path)
 """
     proc = subprocess.run(
         [sys.executable, "-c", runner_code, str(SCRIPTS_DIR), str(input_path), language or ""],

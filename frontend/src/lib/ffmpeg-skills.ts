@@ -98,6 +98,12 @@ export const QUICK_FFMPEG_SKILLS: QuickSkillPreset[] = [
     steps: [{ tool: "caption", args: { transcribe: true, animate: "pop", karaoke: true } }],
   },
   {
+    id: "cinematic_grade",
+    label: "Color Grade",
+    description: "Apply balanced filmic contrast and subtle warmth",
+    steps: [{ tool: "color", args: { preset: "cinematic" } }],
+  },
+  {
     id: "export_short",
     label: "Export Short",
     description: "Reframe 9:16, normalize -14 LUFS, and export Reels preset",
@@ -470,4 +476,79 @@ export function applyVerifiedAssetToTimeline(
     duration: Math.max(timeline.duration, maxClipEnd),
     clips: nextClips,
   };
+}
+
+export interface IngestUrlEvent {
+  event: "ingest_start" | "download_progress" | "ingest_complete" | "ingest_error";
+  status?: string;
+  percent?: number | null;
+  speed?: string | null;
+  eta?: string | null;
+  message?: string;
+  error?: string;
+  asset?: {
+    id: string;
+    filename: string;
+    original_name?: string;
+    media_type: "video" | "audio";
+    duration: number;
+    width: number;
+    height: number;
+    fps: number;
+    url: string;
+    title?: string;
+  };
+}
+
+export async function ingestUrlStream(
+  projectId: string,
+  url: string,
+  options: { audioOnly?: boolean; autoAddToTimeline?: boolean } = {},
+  onEvent: (evt: IngestUrlEvent) => void
+): Promise<IngestUrlEvent | null> {
+  const res = await authFetch(`${API_BASE}/api/ingest/url`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      project_id: projectId,
+      url,
+      audio_only: Boolean(options.audioOnly),
+      auto_add_to_timeline: options.autoAddToTimeline ?? true,
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(errText || `URL ingest failed (${res.status})`);
+  }
+
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error("No response stream");
+
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let finalEvt: IngestUrlEvent | null = null;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const chunks = buffer.split("\n\n");
+    buffer = chunks.pop() || "";
+    for (const chunk of chunks) {
+      for (const line of chunk.split("\n")) {
+        if (!line.startsWith("data: ")) continue;
+        try {
+          const evt = JSON.parse(line.slice(6)) as IngestUrlEvent;
+          onEvent(evt);
+          if (evt.event === "ingest_complete" || evt.event === "ingest_error") {
+            finalEvt = evt;
+          }
+        } catch {
+          // ignore malformed keepalive
+        }
+      }
+    }
+  }
+  return finalEvt;
 }

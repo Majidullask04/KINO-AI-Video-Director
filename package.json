@@ -1,0 +1,10 @@
+{
+  "name": "kino-ai-video-director",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "desktop:install": "npm --prefix desktop install",
+    "desktop:dev": "npm --prefix desktop run dev",
+    "desktop:build:mac": "NEXT_EXPORT=1 npm --prefix frontend run build && npm --prefix desktop run build:mac"
+  }
+}

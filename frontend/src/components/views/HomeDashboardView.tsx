@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { Project } from "@/types";
 import { BrandLogo, SearchingLogo } from "../BrandLogo";
+import { HairlineFigure } from "../HairlineFigure";
 import { BrandKitsDrawer } from "../BrandKitsDrawer";
 import { SettingsDoctorModal } from "../SettingsDoctorModal";
 import { deleteProject, checkBackendAvailability } from "@/lib/storage-adapter";
@@ -401,12 +402,10 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
 
               {/* Visual Project Cards Grid */}
               {filteredProjects.length === 0 ? (
-                <div className="flex flex-col items-center justify-center p-12 text-center border border-rule bg-paper-3 space-y-3">
-                  <div className="w-12 h-12 bg-paper border border-rule flex items-center justify-center text-muted">
-                    <Film size={20} />
-                  </div>
+                <div className="flex flex-col items-center justify-center p-10 text-center border border-rule rounded-md bg-paper space-y-3">
+                  <HairlineFigure kind="riffle" label="No productions yet" />
                   <div>
-                    <h4 className="text-xs font-semibold text-ink">No video productions found</h4>
+                    <h4 className="text-xs font-medium text-ink">No video productions found</h4>
                     <p className="text-xs text-muted mt-1">
                       Enter a video description or click Create &amp; Open Studio to begin.
                     </p>

@@ -15,7 +15,11 @@ import {
   Square,
   Eye,
   RefreshCw,
+  Sliders,
 } from "lucide-react";
+import { HairlineFigure } from "./HairlineFigure";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Button } from "@astryxdesign/core/Button";
 import {
   QUICK_FFMPEG_SKILLS,
   QuickSkillPreset,
@@ -41,11 +45,12 @@ interface AgenticSkillsPanelProps {
 }
 
 const PRESET_ICONS: Record<string, React.ReactNode> = {
-  remove_silences: <Scissors size={12} className="text-accent shrink-0" />,
-  reframe_9_16: <Smartphone size={12} className="text-accent shrink-0" />,
-  normalize_audio: <Volume2 size={12} className="text-accent shrink-0" />,
-  burn_captions: <Captions size={12} className="text-accent shrink-0" />,
-  export_short: <Rocket size={12} className="text-warning shrink-0" />,
+  remove_silences: <Scissors size={13} className="text-accent shrink-0" strokeWidth={1.5} />,
+  reframe_9_16: <Smartphone size={13} className="text-accent shrink-0" strokeWidth={1.5} />,
+  normalize_audio: <Volume2 size={13} className="text-accent shrink-0" strokeWidth={1.5} />,
+  burn_captions: <Captions size={13} className="text-accent shrink-0" strokeWidth={1.5} />,
+  cinematic_grade: <Sliders size={13} className="text-accent shrink-0" strokeWidth={1.5} />,
+  export_short: <Rocket size={13} className="text-accent shrink-0" strokeWidth={1.5} />,
 };
 
 export const AgenticSkillsPanel: React.FC<AgenticSkillsPanelProps> = ({
@@ -81,39 +86,36 @@ export const AgenticSkillsPanel: React.FC<AgenticSkillsPanelProps> = ({
         </div>
 
         {isCheckingDoctor ? (
-          <span className="text-xs px-2 py-0.5 bg-paper-2 text-muted border border-rule flex items-center gap-1">
-            <Loader2 size={10} className="animate-spin" />
-            <span>Checking...</span>
-          </span>
+          <Badge label="Checking" variant="neutral" />
         ) : workerReady ? (
-          <span
-            className="text-xs px-2 py-0.5 bg-paper-2 text-accent border border-accent/40 tabular-nums"
-            title={`Python ${doctorReport?.python} · FFmpeg ${doctorReport?.ffmpeg}`}
-          >
-            {usableCount} tools (v{doctorReport?.ffmpeg})
-          </span>
+          <Badge
+            label={`${usableCount} tools (v${doctorReport?.ffmpeg})`}
+            variant="success"
+          />
         ) : (
           <div className="flex items-center gap-1.5">
-            <span
-              className="text-xs px-2 py-0.5 bg-paper-2 text-warning border border-warning/40"
-              title="Run `backend/venv/bin/python -m uvicorn backend.main:app --port 8001` locally to enable FFmpeg-Skill execution."
-            >
-              Local Worker Offline
-            </span>
-            <button
-              type="button"
+            <Badge label="Worker Offline" variant="warning" />
+            <Button
+              label="Retry"
+              size="sm"
+              variant="secondary"
               onClick={onRetryDoctor}
-              className="text-xs px-1.5 py-0.5 bg-paper-2 hover:bg-paper text-ink border border-rule flex items-center gap-1 transition-colors"
-              title="Retry local worker connection"
-            >
-              <RefreshCw size={10} />
-              <span>Retry</span>
-            </button>
+            />
           </div>
         )}
       </div>
 
-      {/* Quick-Action Skill Triggers (2-column grid, full untruncated labels) */}
+      {/* Interactive Hairline Offline State */}
+      {!isCheckingDoctor && !workerReady && (
+        <div className="bg-paper border border-rule rounded-md p-3 flex flex-col items-center text-center gap-2">
+          <HairlineFigure kind="terminal" label="Local FFmpeg worker offline" showCaption={false} />
+          <p className="text-[11px] text-muted leading-relaxed">
+            Start the FastAPI worker on port <span className="font-mono text-ink">8001</span> to run 42 FFmpeg-Skill tools.
+          </p>
+        </div>
+      )}
+
+      {/* Quick-Action Skill Triggers (2-column grid, 6 untruncated actions) */}
       <div className="grid grid-cols-2 gap-2">
         {QUICK_FFMPEG_SKILLS.map((preset) => (
           <button
@@ -128,14 +130,10 @@ export const AgenticSkillsPanel: React.FC<AgenticSkillsPanelProps> = ({
                 ? "Add a video or audio clip to the timeline first"
                 : preset.description
             }
-            className={`text-left text-xs px-2.5 py-2 border transition-colors flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed ${
-              preset.id === "export_short"
-                ? "col-span-2 bg-paper-3 hover:bg-paper border-accent/40 text-ink font-medium justify-center"
-                : "bg-paper-3 hover:bg-paper border-rule hover:border-rule-2 text-ink"
-            }`}
+            className="text-left text-xs px-2.5 py-2 rounded-md border bg-paper-3 hover:bg-paper border-rule hover:border-rule-2 text-ink transition-colors flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {PRESET_ICONS[preset.id]}
-            <span className="leading-tight">{preset.label}</span>
+            <span className="leading-tight font-medium">{preset.label}</span>
           </button>
         ))}
 

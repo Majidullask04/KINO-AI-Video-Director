@@ -3,6 +3,7 @@
  * axes: dark/grotesk-sans/warm · posture: committed · contrast: pass · v2.1.0
  * reference: Dribbble 26603368 "Modern Online Video Editing Tool UI" — #0A0A0A canvas, #E29224 action */
 @import "tailwindcss";
+@import "@astryxdesign/core/astryx.css";
 @import "./tokens.css";
 
 *, *::before, *::after {

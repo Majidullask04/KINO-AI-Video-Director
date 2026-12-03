@@ -22,6 +22,7 @@ from backend.projects.routes import router as projects_router
 from backend.cli.routes import router as cli_router
 from backend.skills.routes import router as skills_router
 from backend.agent.routes import router as agent_router
+from backend.ingest.routes import router as ingest_router
 from backend.cli.runner import check_system_prerequisites, BIN_DIR
 from backend.projects.manager import ensure_projects_root, create_project, list_projects, get_project
 
@@ -82,6 +83,7 @@ app.include_router(hyperframes_router)
 app.include_router(cli_router)
 app.include_router(skills_router)
 app.include_router(agent_router)
+app.include_router(ingest_router)
 
 # Direct System Endpoints
 @app.get("/")

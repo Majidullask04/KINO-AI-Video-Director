@@ -1,0 +1,75 @@
+{
+  "name": "kino-ai-video-director-desktop",
+  "version": "1.0.0",
+  "description": "KINO AI Video Director Native macOS Desktop App",
+  "main": "dist-electron/main.js",
+  "private": true,
+  "scripts": {
+    "build:ts": "tsc -p tsconfig.json",
+    "dev": "npm run build:ts && concurrently -k -n NEXT,ELECTRON \"npm --prefix ../frontend run dev\" \"NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1 wait-on http://localhost:3000 && env -u ELECTRON_RUN_AS_NODE NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1 electron .\"",
+    "pack:mac": "electron-builder --mac",
+    "build:mac": "npm run build:ts && npm run pack:mac"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "concurrently": "^9.1.2",
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12",
+    "typescript": "^5.8.2",
+    "wait-on": "^8.0.3"
+  },
+  "build": {
+    "appId": "com.kino.videodirector",
+    "productName": "KINO AI Video Director",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../backend",
+        "to": "backend",
+        "filter": [
+          "**/*",
+          "!venv/**",
+          "!__pycache__/**",
+          "!**/*.pyc",
+          "!data/**",
+          "!.env",
+          "!firebase-service-account.json"
+        ]
+      },
+      {
+        "from": "../frontend/out",
+        "to": "frontend-out"
+      },
+      {
+        "from": "../bin",
+        "to": "bin"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.video",
+      "identity": null,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "dir",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ]
+    }
+  }
+}

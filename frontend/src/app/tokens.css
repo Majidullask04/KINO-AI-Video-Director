@@ -7,43 +7,55 @@
   --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
   --container: 1440px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
   --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
-  /* Deep-Dark NLE palette · neutral black canvas + warm amber action color.
-   * Reference: Dribbble shot 26603368 "Modern Online Video Editing Tool UI"
-   * (#0A0A0A canvas · #E29224 action · #268A24 ok · #C03C21 alert · #CBC8C5 ink) */
-  --color-paper: #0a0a0a;
-  --color-paper-2: #111110;
-  --color-paper-3: #191918;
-  --color-ink: #cbc8c5;
-  --color-ink-2: #b5b2af;
-  --color-muted: #8b8886;
-  --color-rule: #262524;
-  --color-rule-2: #3a3836;
-  --color-accent: #e29224;
-  --color-accent-2: #c03c21;
-  --color-accent-hover: #f5a93f;
-  --color-accent-ink: #1a1206;
-  --color-focus: #f5a93f;
-  --color-error: #e0553f;
-  --color-success: #3dbb5f;
-  --color-warning: #f0a93c;
-  --color-scrim: rgba(10, 10, 10, 0.82);
-  --color-thumb: rgba(203, 200, 197, 0.28);
-  --color-thumb-hover: rgba(203, 200, 197, 0.5);
-  /* Component-facing aliases used by AuthGate / chat surfaces */
-  --color-elevated: #1c1b1a;
-  --color-panel: #111110;
-  --color-hairline: #262524;
-  --color-ink-muted: #8b8886;
+
+  /* KINO Editorial Darkroom NLE Palette (Astryx + Unslop) */
+  --color-paper: #0B0D10;
+  --color-paper-2: #111419;
+  --color-paper-3: #171B22;
+  --color-ink: #F3F4F6;
+  --color-ink-2: #D1D5DB;
+  --color-muted: #9CA3AF;
+  --color-rule: rgba(255, 255, 255, 0.08);
+  --color-rule-2: rgba(255, 255, 255, 0.16);
+  --color-accent: #10B981;
+  --color-accent-2: #059669;
+  --color-accent-hover: #34D399;
+  --color-accent-ink: #04130D;
+  --color-focus: #10B981;
+  --color-error: #EF4444;
+  --color-success: #10B981;
+  --color-warning: #F59E0B;
+  --color-scrim: rgba(11, 13, 16, 0.84);
+  --color-thumb: rgba(243, 244, 246, 0.24);
+  --color-thumb-hover: rgba(243, 244, 246, 0.45);
+
+  /* Component-facing aliases */
+  --color-elevated: #171B22;
+  --color-panel: #111419;
+  --color-hairline: rgba(255, 255, 255, 0.08);
+  --color-ink-muted: #9CA3AF;
+
+  /* Hairline & Astryx Darkroom Integration */
+  --hairline-plate: #0B0D10;
+  --ax-bg: #0B0D10;
+  --ax-surface: #111419;
+  --ax-surface-elevated: #171B22;
+  --ax-border: rgba(255, 255, 255, 0.08);
+  --ax-border-hover: rgba(255, 255, 255, 0.16);
+  --ax-text: #F3F4F6;
+  --ax-text-muted: #9CA3AF;
+  --ax-accent: #10B981;
+
   --font-display: var(--font-mona), "Mona Sans", ui-sans-serif, system-ui, sans-serif;
   --font-body: var(--font-display);
   --font-mono-face: var(--font-mono), "JetBrains Mono", ui-monospace, monospace;
-  --radius-card: 2px;
-  --radius-pill: 2px;
+  --radius-card: 6px;
+  --radius-pill: 6px;
   --rule-hair: 1px;
-  --shadow-card: 0 24px 48px -24px rgba(0, 0, 0, 0.7);
+  --shadow-card: 0 24px 48px -24px rgba(0, 0, 0, 0.75);
   --tracking-display: -0.015em;
-  --display-weight: 300;
-  --display-stretch: 125%;
+  --display-weight: 400;
+  --display-stretch: 100%;
 }
 
 @theme inline {
