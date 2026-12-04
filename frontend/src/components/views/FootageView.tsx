@@ -106,7 +106,7 @@ export const FootageView: React.FC<FootageViewProps> = ({
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                color: "#E29224",
+                color: "#E9A23B",
                 flexShrink: 0,
               }}
             >
@@ -152,8 +152,8 @@ export const FootageView: React.FC<FootageViewProps> = ({
             }}
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <span style={{ fontSize: "11px", color: "#E29224", fontWeight: 500, display: "flex", alignItems: "center", gap: "6px" }}>
-                <span style={{ display: "inline-block", width: "6px", height: "6px", borderRadius: "50%", backgroundColor: "#E29224" }} />
+              <span style={{ fontSize: "11px", color: "#E9A23B", fontWeight: 500, display: "flex", alignItems: "center", gap: "6px" }}>
+                <span style={{ display: "inline-block", width: "6px", height: "6px", borderRadius: "50%", backgroundColor: "#E9A23B" }} />
                 {uploadStatusText || "Processing video frames..."}
               </span>
               <span className="font-timecode" style={{ fontSize: "10px", color: "#71717A" }}>
@@ -173,7 +173,7 @@ export const FootageView: React.FC<FootageViewProps> = ({
                 style={{
                   width: "70%",
                   height: "100%",
-                  backgroundColor: "#E29224",
+                  backgroundColor: "#E9A23B",
                   borderRadius: "2px",
                   animation: "pulse 1.5s infinite",
                 }}
@@ -225,7 +225,7 @@ export const FootageView: React.FC<FootageViewProps> = ({
         <div style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "11px", color: "#71717A" }}>
           <span>Indexed: <strong style={{ color: "#F4F4F6" }}>{sourceClips.length} clips</strong></span>
           <span>•</span>
-          <span>Vision Analysis: <strong style={{ color: "#10B981" }}>Active</strong></span>
+          <span>Vision Analysis: <strong style={{ color: "#54B882" }}>Active</strong></span>
         </div>
       </div>
 
@@ -318,7 +318,7 @@ export const FootageView: React.FC<FootageViewProps> = ({
                     <span style={{ fontSize: "12.5px", fontWeight: 600, color: "#F4F4F6", letterSpacing: "-0.01em", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {clip.filename || clip.clip_id}
                     </span>
-                    <span style={{ fontSize: "10px", color: "#10B981", fontFamily: "ui-monospace, monospace" }}>
+                    <span style={{ fontSize: "10px", color: "#54B882", fontFamily: "ui-monospace, monospace" }}>
                       {clip.edge_density ? `Edges: ${clip.edge_density}` : ""}
                     </span>
                   </div>
@@ -347,7 +347,7 @@ export const FootageView: React.FC<FootageViewProps> = ({
                             flex: 1,
                             height: "4px",
                             borderRadius: "1px",
-                            backgroundColor: lvl <= (clip.energy_level || 3) ? "#E29224" : "#222228",
+                            backgroundColor: lvl <= (clip.energy_level || 3) ? "#E9A23B" : "#222228",
                           }}
                         />
                       ))}
@@ -368,7 +368,7 @@ export const FootageView: React.FC<FootageViewProps> = ({
                       padding: "6px 8px",
                     }}
                   >
-                    <Target size={12} style={{ color: "#E29224" }} />
+                    <Target size={12} style={{ color: "#E9A23B" }} />
                     Analyze StoryBeat Fit
                   </button>
                 </div>
@@ -432,7 +432,7 @@ export const FootageView: React.FC<FootageViewProps> = ({
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    color: "#E29224",
+                    color: "#E9A23B",
                   }}
                 >
                   <Target size={16} />
@@ -527,7 +527,7 @@ export const FootageView: React.FC<FootageViewProps> = ({
                     <span style={{ fontSize: "10.5px", fontWeight: 600, color: "#A1A1AA", letterSpacing: "0.04em" }}>
                       COMPUTER VISION & GEMINI METRICS
                     </span>
-                    <span style={{ fontSize: "9.5px", color: "#10B981", fontFamily: "ui-monospace, monospace" }}>
+                    <span style={{ fontSize: "9.5px", color: "#54B882", fontFamily: "ui-monospace, monospace" }}>
                       CALIBRATED
                     </span>
                   </div>
@@ -541,7 +541,7 @@ export const FootageView: React.FC<FootageViewProps> = ({
                     </div>
                     <div style={{ backgroundColor: "#18181D", padding: "6px 8px", borderRadius: "4px" }}>
                       <div style={{ fontSize: "9.5px", color: "#71717A" }}>Visual Pacing / Energy</div>
-                      <div style={{ fontSize: "11.5px", fontWeight: 600, color: "#E29224" }}>
+                      <div style={{ fontSize: "11.5px", fontWeight: 600, color: "#E9A23B" }}>
                         Level {selectedClipFitAnalysis.energy_level}/5
                       </div>
                     </div>
@@ -596,7 +596,7 @@ export const FootageView: React.FC<FootageViewProps> = ({
                   <div
                     style={{
                       backgroundColor: "#131318",
-                      border: "1px solid #E29224",
+                      border: "1px solid #E9A23B",
                       borderRadius: "6px",
                       padding: "16px",
                       display: "flex",
@@ -611,7 +611,7 @@ export const FootageView: React.FC<FootageViewProps> = ({
                           fontSize: "10px",
                           fontWeight: 700,
                           color: "#09090B",
-                          backgroundColor: "#E29224",
+                          backgroundColor: "#E9A23B",
                           padding: "2px 7px",
                           borderRadius: "3px",
                           letterSpacing: "0.03em",
@@ -623,7 +623,7 @@ export const FootageView: React.FC<FootageViewProps> = ({
                         style={{
                           fontSize: "10px",
                           fontWeight: 600,
-                          color: "#10B981",
+                          color: "#54B882",
                           backgroundColor: "rgba(16, 185, 129, 0.12)",
                           border: "1px solid rgba(16, 185, 129, 0.3)",
                           padding: "2px 6px",
@@ -647,7 +647,7 @@ export const FootageView: React.FC<FootageViewProps> = ({
                         style={{
                           fontSize: "20px",
                           fontWeight: 800,
-                          color: "#E29224",
+                          color: "#E9A23B",
                           fontFamily: "ui-monospace, monospace",
                         }}
                       >
@@ -664,7 +664,7 @@ export const FootageView: React.FC<FootageViewProps> = ({
                         backgroundColor: "#18181E",
                         padding: "8px 10px",
                         borderRadius: "4px",
-                        borderLeft: "2px solid #E29224",
+                        borderLeft: "2px solid #E9A23B",
                       }}
                     >
                       &quot;{selectedClipFitAnalysis.best_fit_beat.rationale}&quot;
@@ -675,7 +675,7 @@ export const FootageView: React.FC<FootageViewProps> = ({
                       <span className="tech-tag">Pacing: {selectedClipFitAnalysis.best_fit_beat.breakdown.energy_score}/25</span>
                       <span className="tech-tag">Duration: {selectedClipFitAnalysis.best_fit_beat.breakdown.duration_score}/15</span>
                       {selectedClipFitAnalysis.best_fit_beat.breakdown.preference_bonus !== 0 && (
-                        <span className="tech-tag" style={{ color: selectedClipFitAnalysis.best_fit_beat.breakdown.preference_bonus > 0 ? "#10B981" : "#EF4444" }}>
+                        <span className="tech-tag" style={{ color: selectedClipFitAnalysis.best_fit_beat.breakdown.preference_bonus > 0 ? "#54B882" : "#EF4444" }}>
                           Taste Bonus: {selectedClipFitAnalysis.best_fit_beat.breakdown.preference_bonus > 0 ? "+" : ""}{selectedClipFitAnalysis.best_fit_beat.breakdown.preference_bonus}
                         </span>
                       )}
@@ -781,7 +781,7 @@ export const FootageView: React.FC<FootageViewProps> = ({
             right: "24px",
             zIndex: 200,
             backgroundColor: "#121217",
-            border: "1px solid #10B981",
+            border: "1px solid #54B882",
             borderRadius: "6px",
             padding: "12px 16px",
             display: "flex",
@@ -790,7 +790,7 @@ export const FootageView: React.FC<FootageViewProps> = ({
             boxShadow: "0 10px 30px rgba(0,0,0,0.6)",
           }}
         >
-          <CheckCircle2 size={16} style={{ color: "#10B981", flexShrink: 0 }} />
+          <CheckCircle2 size={16} style={{ color: "#54B882", flexShrink: 0 }} />
           <span style={{ fontSize: "12px", color: "#F4F4F6", fontWeight: 500 }}>
             {toastNotice}
           </span>

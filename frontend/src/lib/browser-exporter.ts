@@ -227,7 +227,7 @@ function drawBackground(
     grad.addColorStop(1, "#09090b");
     ctx.fillStyle = grad;
   } else {
-    ctx.fillStyle = bg?.value || "#0A0A0A";
+    ctx.fillStyle = bg?.value || "#090B0E";
   }
   ctx.fillRect(0, 0, w, h);
 }
@@ -369,7 +369,7 @@ function drawShapeClip(
   const h = transform.height || 100;
 
   ctx.fillStyle = "rgba(226, 146, 36, 0.25)";
-  ctx.strokeStyle = "#E29224";
+  ctx.strokeStyle = "#E9A23B";
   ctx.lineWidth = 3;
 
   ctx.beginPath();

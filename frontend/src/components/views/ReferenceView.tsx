@@ -30,7 +30,7 @@ export const ReferenceView: React.FC<ReferenceViewProps> = ({
         <div className="studio-card" style={{ display: "flex", flexDirection: "column", gap: "14px", padding: "18px" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <FileVideo size={15} strokeWidth={1.6} color="#E29224" />
+              <FileVideo size={15} strokeWidth={1.6} color="#E9A23B" />
               <span style={{ fontSize: "13px", fontWeight: 600, color: "#F4F4F6" }}>
                 Reference Video Monitor
               </span>
@@ -84,7 +84,7 @@ export const ReferenceView: React.FC<ReferenceViewProps> = ({
         <div className="studio-card" style={{ display: "flex", flexDirection: "column", gap: "14px", padding: "18px" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <Activity size={15} strokeWidth={1.6} color="#10B981" />
+              <Activity size={15} strokeWidth={1.6} color="#54B882" />
               <span style={{ fontSize: "13px", fontWeight: 600, color: "#F4F4F6" }}>
                 Pacing Signature & Energy Curve
               </span>
@@ -109,7 +109,7 @@ export const ReferenceView: React.FC<ReferenceViewProps> = ({
             </div>
             <div style={{ backgroundColor: "#0C0C0E", border: "1px solid #1C1C22", borderRadius: "4px", padding: "8px 10px" }}>
               <span style={{ fontSize: "10px", color: "#71717A", textTransform: "uppercase", fontFamily: "ui-monospace, monospace" }}>PACING PROFILE</span>
-              <div style={{ fontSize: "13px", color: "#E29224", fontWeight: 600, marginTop: "2px" }}>
+              <div style={{ fontSize: "13px", color: "#E9A23B", fontWeight: 600, marginTop: "2px" }}>
                 Aggressive
               </div>
             </div>
@@ -130,8 +130,8 @@ export const ReferenceView: React.FC<ReferenceViewProps> = ({
             <svg viewBox="0 0 500 120" style={{ width: "100%", height: "100%" }}>
               <defs>
                 <linearGradient id="amberWaveGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#E29224" stopOpacity="0.25" />
-                  <stop offset="100%" stopColor="#E29224" stopOpacity="0.0" />
+                  <stop offset="0%" stopColor="#E9A23B" stopOpacity="0.25" />
+                  <stop offset="100%" stopColor="#E9A23B" stopOpacity="0.0" />
                 </linearGradient>
               </defs>
 
@@ -146,16 +146,16 @@ export const ReferenceView: React.FC<ReferenceViewProps> = ({
 
               <path
                 d="M 40 25 L 140 25 L 140 75 L 260 75 L 260 45 L 380 45 L 380 20 L 460 20"
-                stroke="#E29224"
+                stroke="#E9A23B"
                 strokeWidth="2"
                 fill="none"
                 strokeLinejoin="round"
               />
 
-              <circle cx="40" cy="25" r="3.5" fill="#E29224" />
+              <circle cx="40" cy="25" r="3.5" fill="#E9A23B" />
               <circle cx="140" cy="75" r="3.5" fill="#06B6D4" />
-              <circle cx="260" cy="45" r="3.5" fill="#10B981" />
-              <circle cx="380" cy="20" r="3.5" fill="#E29224" />
+              <circle cx="260" cy="45" r="3.5" fill="#54B882" />
+              <circle cx="380" cy="20" r="3.5" fill="#E9A23B" />
 
               <text x="40" y="105" fill="#71717A" fontSize="9" fontFamily="monospace">00:00 (Hook • 5/5)</text>
               <text x="140" y="105" fill="#71717A" fontSize="9" fontFamily="monospace">00:03 (Setup • 3/5)</text>
@@ -174,7 +174,7 @@ export const ReferenceView: React.FC<ReferenceViewProps> = ({
       <div className="studio-card" style={{ display: "flex", flexDirection: "column", gap: "14px", padding: "18px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <Layers size={15} strokeWidth={1.6} color="#E29224" />
+            <Layers size={15} strokeWidth={1.6} color="#E9A23B" />
             <span style={{ fontSize: "13px", fontWeight: 600, color: "#F4F4F6" }}>
               StoryBeat Decomposition Strip
             </span>
@@ -204,7 +204,7 @@ export const ReferenceView: React.FC<ReferenceViewProps> = ({
               }}
             >
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <span style={{ fontSize: "9.5px", fontFamily: "ui-monospace, monospace", color: "#E29224", fontWeight: 600, textTransform: "uppercase" }}>
+                <span style={{ fontSize: "9.5px", fontFamily: "ui-monospace, monospace", color: "#E9A23B", fontWeight: 600, textTransform: "uppercase" }}>
                   BEAT {b.beat_index || i + 1} // {b.role}
                 </span>
                 <span style={{ fontSize: "10px", fontFamily: "ui-monospace, monospace", color: "#A1A1AA" }}>
@@ -221,7 +221,7 @@ export const ReferenceView: React.FC<ReferenceViewProps> = ({
                       flex: 1,
                       height: "4px",
                       borderRadius: "1px",
-                      backgroundColor: lvl <= (b.energy_level || 3) ? "#E29224" : "#222228",
+                      backgroundColor: lvl <= (b.energy_level || 3) ? "#E9A23B" : "#222228",
                     }}
                   />
                 ))}

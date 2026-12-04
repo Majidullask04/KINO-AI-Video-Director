@@ -184,7 +184,7 @@ export const RegistryView: React.FC<RegistryViewProps> = ({
                 <div
                   key={b.id}
                   onClick={() => setSelectedBlock(b)}
-                  className={`p-4 rounded-lg border transition-all cursor-pointer ${
+                  className={`p-4 rounded-lg border transition-colors cursor-pointer ${
                     isSelected
                       ? "bg-[#18181b] border-[#22c55e]/50 shadow-lg shadow-[#22c55e]/5"
                       : "bg-[#141414] border-[#2a2a2a] hover:border-zinc-700"
@@ -209,7 +209,7 @@ export const RegistryView: React.FC<RegistryViewProps> = ({
 
                   <div className="flex items-center gap-1.5 flex-wrap" style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
                     {b.tags.map((t) => (
-                      <span key={t} className="text-[9.5px] font-mono text-zinc-500 bg-[#0a0a0a] px-1.5 py-0.5 rounded border border-[#2a2a2a]">
+                      <span key={t} className="text-[10px] font-mono text-zinc-500 bg-[#0a0a0a] px-1.5 py-0.5 rounded border border-[#2a2a2a]">
                         #{t}
                       </span>
                     ))}

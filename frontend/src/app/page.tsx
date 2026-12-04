@@ -3,7 +3,8 @@
 import { authFetch } from "@/lib/auth-fetch";
 import React, { useState, useEffect } from "react";
 import dynamic from "next/dynamic";
-import { SidebarNav, ScreenId } from "@/components/SidebarNav";
+import { AlertCircle, CheckCircle2, X } from "lucide-react";
+import { ScreenId } from "@/components/SidebarNav";
 import {
   Project,
   StoryBeat,
@@ -50,6 +51,8 @@ export default function Home() {
 
   const [activePreviewUrl, setActivePreviewUrl] = useState<string>("");
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isLoadingProjects, setIsLoadingProjects] = useState<boolean>(true);
+  const [projectsError, setProjectsError] = useState<string | null>(null);
   const [isSeeding, setIsSeeding] = useState<boolean>(false);
   const [isRevising, setIsRevising] = useState<boolean>(false);
 
@@ -64,7 +67,7 @@ export default function Home() {
   const [selectedClipFitAnalysis, setSelectedClipFitAnalysis] = useState<ClipFitAnalysis | null>(null);
   const [isAnalyzingFit, setIsAnalyzingFit] = useState<boolean>(false);
   const [isAssigningClip, setIsAssigningClip] = useState<boolean>(false);
-  const [toastNotice, setToastNotice] = useState<string | null>(null);
+  const [toastNotice, setToastNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [directorBriefing, setDirectorBriefing] = useState<string | null>(null);
 
   // Version Diff State
@@ -102,6 +105,8 @@ export default function Home() {
   };
 
   const fetchProjects = async () => {
+    setIsLoadingProjects(true);
+    setProjectsError(null);
     try {
       const projs = await listProjects();
       setProjects(projs);
@@ -113,6 +118,9 @@ export default function Home() {
       }
     } catch (e) {
       console.warn("Could not fetch projects:", e);
+      setProjectsError("Could not load your productions. Check the local engine and retry.");
+    } finally {
+      setIsLoadingProjects(false);
     }
   };
 
@@ -342,7 +350,7 @@ export default function Home() {
         }
         await loadProjectDetails(targetProject);
         setCurrentScreen("studio");
-        setToastNotice("Footage saved locally! Opening Studio timeline...");
+        setToastNotice({ tone: "success", text: "Footage saved locally. Opening the Studio timeline." });
         setTimeout(() => setToastNotice(null), 4000);
         return;
       }
@@ -381,12 +389,12 @@ export default function Home() {
         setSelectedClipFitAnalysis(null);
         setCurrentScreen("studio");
 
-        setToastNotice(`Footage uploaded & analyzed! AI Director synthesized timeline cut v${data.plan?.version_num || 1}.`);
+        setToastNotice({ tone: "success", text: `Footage analyzed. AI Director synthesized timeline cut v${data.plan?.version_num || 1}.` });
         setTimeout(() => setToastNotice(null), 5000);
       }
     } catch (e) {
       console.error("Error uploading footage:", e);
-      setToastNotice("Error uploading video footage. Please verify backend connection.");
+      setToastNotice({ tone: "error", text: "Footage upload failed. Check the local engine connection." });
       setTimeout(() => setToastNotice(null), 5000);
     } finally {
       setIsUploadingFootage(false);
@@ -427,7 +435,7 @@ export default function Home() {
         setSelectedClipFitAnalysis(null);
         setCurrentScreen("studio");
 
-        setToastNotice(`Sample footage indexed! AI Director synthesized timeline cut v${data.plan?.version_num || 1}.`);
+        setToastNotice({ tone: "success", text: `Sample footage indexed. AI Director synthesized timeline cut v${data.plan?.version_num || 1}.` });
         setTimeout(() => setToastNotice(null), 5000);
       }
     } catch (e) {
@@ -487,7 +495,7 @@ export default function Home() {
         }
         setSelectedClipFitAnalysis(null);
         setCurrentScreen("studio");
-        setToastNotice(`Assigned clip to Beat ${beatIndex}! Branched timeline to EditVersion v${data.version_num}.`);
+        setToastNotice({ tone: "success", text: `Clip assigned to Beat ${beatIndex}. Branched timeline to v${data.version_num}.` });
         setTimeout(() => setToastNotice(null), 5000);
       }
     } catch (e) {
@@ -629,11 +637,13 @@ export default function Home() {
   };
 
   return (
-    <div className="w-screen h-screen bg-[#0A0A0A] overflow-hidden select-none">
+    <div className="h-screen w-full overflow-hidden bg-paper text-ink">
       {currentScreen === "landing" ? (
         <HomeDashboardView
           projects={projects}
           activeProject={activeProject}
+          isLoadingProjects={isLoadingProjects}
+          projectsError={projectsError}
           onSelectProject={(p) => loadProjectDetails(p)}
           onOpenStudio={() => setCurrentScreen("studio")}
           onCreateNewProject={handleCreateNewProject}
@@ -653,6 +663,7 @@ export default function Home() {
           isUploadingFootage={isUploadingFootage}
           uploadStatusText={uploadStatusText}
           isSubmittingFeedback={isSubmittingFeedback}
+          isLoadingProject={isLoading}
           onSelectDecision={setSelectedDecision}
           onSendRevision={handleSendRevision}
           onRefreshGraph={() => activeProject && refreshGraphState(activeProject.id)}
@@ -670,6 +681,32 @@ export default function Home() {
         isOpen={isTerminalOpen}
         onToggle={() => setIsTerminalOpen(!isTerminalOpen)}
       />
+
+      {/* Global toast — the upload flows already set this state */}
+      {toastNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-4 right-4 z-[500] flex max-w-[380px] items-start gap-3 rounded-lg border bg-paper-3 px-3.5 py-3 shadow-[0_20px_48px_-16px_rgba(0,0,0,0.9)] ${
+            toastNotice.tone === "error" ? "border-error/40" : "border-rule-2"
+          }`}
+        >
+          {toastNotice.tone === "error" ? (
+            <AlertCircle size={15} className="mt-0.5 shrink-0 text-error" />
+          ) : (
+            <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-success" />
+          )}
+          <p className="min-w-0 flex-1 text-[12px] leading-5 text-ink-2">{toastNotice.text}</p>
+          <button
+            type="button"
+            onClick={() => setToastNotice(null)}
+            className="ui-icon-btn -mr-1 -mt-1 h-6 w-6 shrink-0"
+            aria-label="Dismiss notification"
+          >
+            <X size={12} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

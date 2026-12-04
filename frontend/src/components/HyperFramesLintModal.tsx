@@ -6,15 +6,16 @@ import {
   CheckCircle2,
   AlertTriangle,
   XCircle,
-  X,
   ShieldCheck,
   Terminal,
   RefreshCw,
   Copy,
-  Check
+  Check,
+  AlertCircle,
 } from "lucide-react";
 import { HyperFramesLintReport } from "@/types";
 import { API_BASE } from "@/utils/media";
+import { Modal } from "./ui/Modal";
 
 interface HyperFramesLintModalProps {
   isOpen: boolean;
@@ -29,23 +30,38 @@ export const HyperFramesLintModal: React.FC<HyperFramesLintModalProps> = ({
 }) => {
   const [report, setReport] = useState<HyperFramesLintReport | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
   const [copiedCli, setCopiedCli] = useState<boolean>(false);
 
-  const runLint = () => {
+  const runLint = async () => {
     setIsLoading(true);
-    authFetch(`${API_BASE}/api/hyperframes/projects/${projectId}/lint`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (data && data.report) {
-          setReport(data.report);
-        }
-      })
-      .catch((err) => {
-        console.warn("Linter request failed:", err);
-      })
-      .finally(() => {
-        setIsLoading(false);
+    setError(null);
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
+
+    try {
+      const res = await authFetch(`${API_BASE}/api/hyperframes/projects/${projectId}/lint`, {
+        signal: controller.signal,
       });
+      if (!res.ok) throw new Error(`Engine returned ${res.status}`);
+      const data = await res.json();
+      if (data?.report) {
+        setReport(data.report);
+      } else {
+        throw new Error("The engine returned an empty report.");
+      }
+    } catch (err) {
+      setError(
+        err instanceof DOMException && err.name === "AbortError"
+          ? "The contract check timed out. Is the local engine running?"
+          : err instanceof Error
+          ? err.message
+          : "Could not run the contract check."
+      );
+    } finally {
+      window.clearTimeout(timeout);
+      setIsLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -54,279 +70,168 @@ export const HyperFramesLintModal: React.FC<HyperFramesLintModalProps> = ({
     }
   }, [isOpen, projectId]);
 
-  if (!isOpen) return null;
-
   const handleCopyCommand = () => {
     navigator.clipboard.writeText("npx hyperframes check --json");
     setCopiedCli(true);
-    setTimeout(() => setCopiedCli(false), 2000);
+    window.setTimeout(() => setCopiedCli(false), 2000);
   };
 
-  return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        backgroundColor: "rgba(0, 0, 0, 0.75)",
-        backdropFilter: "blur(6px)",
-        zIndex: 100,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "16px",
-      }}
-      onClick={onClose}
-    >
-      <div
-        style={{
-          width: "100%",
-          maxWidth: "680px",
-          backgroundColor: "#141414",
-          border: "1px solid #2a2a2a",
-          borderRadius: "10px",
-          overflow: "hidden",
-          boxShadow: "0 25px 60px rgba(0,0,0,0.8)",
-          display: "flex",
-          flexDirection: "column",
-          maxHeight: "85vh",
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Modal Header */}
-        <div
-          style={{
-            padding: "14px 18px",
-            backgroundColor: "#181818",
-            borderBottom: "1px solid #2a2a2a",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <ShieldCheck className="w-4 h-4 text-success" />
-            <span style={{ fontSize: "13px", fontWeight: 700, color: "#f5f5f5" }}>
-              KINO Contract Verification Gate
-            </span>
-            <span className="tech-tag tech-tag-green" style={{ fontSize: "9px" }}>
-              npx hyperframes check
-            </span>
-          </div>
+  const passedCount = report
+    ? report.checks_count - report.errors_count - report.warnings_count
+    : 0;
 
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <button
-              onClick={runLint}
-              disabled={isLoading}
-              style={{
-                padding: "4px 8px",
-                fontSize: "10.5px",
-                background: "transparent",
-                border: "1px solid #2a2a2a",
-                color: "#a0a0a0",
-              }}
-              title="Re-run verification"
-            >
-              <RefreshCw className={`w-3 h-3 ${isLoading ? "animate-spin" : ""}`} />
-              <span>Verify</span>
+  return (
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      title="Contract check"
+      description="Deterministic HyperFrames composition validation"
+      icon={<ShieldCheck size={15} />}
+      size="lg"
+      footer={
+        <>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <Terminal size={12} className="shrink-0 text-faint" />
+            <code className="truncate font-mono text-[10px] text-muted">npx hyperframes check</code>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button type="button" onClick={handleCopyCommand} className="btn-secondary h-7 px-2 text-[10px]">
+              {copiedCli ? <Check size={11} className="text-success" /> : <Copy size={11} />}
+              {copiedCli ? "Copied" : "Copy command"}
             </button>
-            <button
-              onClick={onClose}
-              style={{ padding: "4px", background: "none", border: "none", color: "#71717a", cursor: "pointer" }}
-            >
-              <X className="w-4 h-4" />
+            <button type="button" onClick={onClose} className="btn-primary h-7 px-3 text-[10px]">
+              Done
             </button>
           </div>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="ui-chip">0 errors required</span>
+          <button
+            onClick={runLint}
+            disabled={isLoading}
+            className="btn-secondary h-7 px-2 text-[10px]"
+          >
+            <RefreshCw size={11} className={isLoading ? "animate-spin" : ""} />
+            {isLoading ? "Checking…" : "Re-run"}
+          </button>
         </div>
 
-        {/* Modal Body */}
-        <div style={{ padding: "18px", overflowY: "auto", flex: 1 }}>
-          {isLoading ? (
-            <div style={{ padding: "40px", textAlign: "center", color: "#a0a0a0" }}>
-              <RefreshCw className="w-6 h-6 animate-spin text-accent mx-auto mb-2" />
-              <div style={{ fontSize: "12px", fontFamily: "'IBM Plex Mono', monospace" }}>
-                Running headless Chrome gate & contract validation...
+        {isLoading ? (
+          <div className="space-y-2">
+            <div className="ui-skeleton h-16" />
+            {[0, 1, 2, 3].map((row) => (
+              <div key={row} className="ui-skeleton h-12" />
+            ))}
+          </div>
+        ) : error ? (
+          <div className="flex flex-col items-start gap-3 rounded-lg border border-error/30 bg-error-soft p-4">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle size={16} className="mt-0.5 shrink-0 text-error" />
+              <div>
+                <p className="text-[12px] font-medium text-ink">Check did not complete</p>
+                <p className="mt-1 text-[11px] leading-5 text-muted">{error}</p>
               </div>
             </div>
-          ) : report ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-              {/* Summary Status Box */}
-              <div
-                style={{
-                  padding: "12px 16px",
-                  borderRadius: "6px",
-                  backgroundColor:
-                    report.status === "passed"
-                      ? "rgba(34, 197, 94, 0.1)"
+            <button onClick={runLint} className="btn-secondary h-7 px-2.5 text-[10px]">
+              <RefreshCw size={11} />
+              Retry check
+            </button>
+          </div>
+        ) : report ? (
+          <>
+            <div
+              className={`flex flex-col gap-3 rounded-lg border p-3.5 sm:flex-row sm:items-center sm:justify-between ${
+                report.status === "passed"
+                  ? "border-success/30 bg-success-soft"
+                  : report.status === "warnings"
+                  ? "border-warning/30 bg-warning/10"
+                  : "border-error/30 bg-error-soft"
+              }`}
+            >
+              <div className="flex min-w-0 items-start gap-2.5">
+                {report.status === "passed" ? (
+                  <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-success" />
+                ) : report.status === "warnings" ? (
+                  <AlertTriangle size={18} className="mt-0.5 shrink-0 text-warning" />
+                ) : (
+                  <XCircle size={18} className="mt-0.5 shrink-0 text-error" />
+                )}
+                <div className="min-w-0">
+                  <p className="text-[12.5px] font-semibold text-ink">
+                    {report.status === "passed"
+                      ? "Ready to render"
                       : report.status === "warnings"
-                      ? "rgba(251, 191, 36, 0.1)"
-                      : "rgba(244, 63, 94, 0.1)",
-                  border: `1px solid ${
-                    report.status === "passed"
-                      ? "rgba(34, 197, 94, 0.3)"
-                      : report.status === "warnings"
-                      ? "rgba(251, 191, 36, 0.3)"
-                      : "rgba(244, 63, 94, 0.3)"
-                  }`,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                  {report.status === "passed" ? (
-                    <CheckCircle2 className="w-5 h-5 text-success" />
-                  ) : report.status === "warnings" ? (
-                    <AlertTriangle className="w-5 h-5 text-amber-400" />
-                  ) : (
-                    <XCircle className="w-5 h-5 text-rose-400" />
-                  )}
-                  <div>
-                    <div style={{ fontSize: "13px", fontWeight: 700, color: "#f5f5f5" }}>
-                      {report.status === "passed"
-                        ? "Composition Ready to Render"
-                        : report.status === "warnings"
-                        ? "Passed with Non-Blocking Warnings"
-                        : "Contract Violations Detected"}
-                    </div>
-                    <div style={{ fontSize: "11px", color: "#a0a0a0", marginTop: "2px" }}>
-                      {report.summary}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="font-mono text-xs" style={{ textAlign: "right" }}>
-                  <span style={{ color: "#22c55e" }}>{report.checks_count - report.errors_count - report.warnings_count} Passed</span>
-                  {report.warnings_count > 0 && <span style={{ color: "#fbbf24", marginLeft: "8px" }}>{report.warnings_count} Warnings</span>}
-                  {report.errors_count > 0 && <span style={{ color: "#f43f5e", marginLeft: "8px" }}>{report.errors_count} Errors</span>}
+                      ? "Passed with warnings"
+                      : "Contract violations"}
+                  </p>
+                  <p className="mt-0.5 text-[11px] leading-5 text-muted">{report.summary}</p>
                 </div>
               </div>
 
-              {/* Checklist */}
-              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                <div style={{ fontSize: "11px", fontFamily: "'IBM Plex Mono', monospace", color: "#71717a", textTransform: "uppercase" }}>
-                  CONTRACT AUDIT CHECKS ({report.checks.length})
-                </div>
+              <div className="flex shrink-0 items-center gap-3 font-mono text-[10px] tabular-nums">
+                <span className="text-success">{passedCount} passed</span>
+                {report.warnings_count > 0 && <span className="text-warning">{report.warnings_count} warn</span>}
+                {report.errors_count > 0 && <span className="text-error">{report.errors_count} errors</span>}
+              </div>
+            </div>
 
+            <div className="space-y-1.5">
+              <h3 className="font-mono text-[10px] uppercase tracking-[0.08em] text-faint">
+                Checks · {report.checks.length}
+              </h3>
+              <div className="max-h-[46vh] space-y-1.5 overflow-y-auto pr-0.5">
                 {report.checks.map((c) => (
-                  <div
-                    key={c.id}
-                    style={{
-                      padding: "10px 14px",
-                      backgroundColor: "#18181b",
-                      border: "1px solid #2a2a2a",
-                      borderRadius: "6px",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "4px",
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <div key={c.id} className="rounded-md border border-rule bg-paper-3 px-3 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
                         {c.status === "passed" ? (
-                          <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
+                          <CheckCircle2 size={13} className="shrink-0 text-success" />
                         ) : c.status === "warning" ? (
-                          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                          <AlertTriangle size={13} className="shrink-0 text-warning" />
                         ) : (
-                          <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                          <XCircle size={13} className="shrink-0 text-error" />
                         )}
-                        <span style={{ fontSize: "12px", fontWeight: 600, color: "#e5e5e5" }}>
-                          {c.name}
-                        </span>
+                        <span className="truncate text-[11.5px] font-medium text-ink">{c.name}</span>
                       </div>
                       <span
-                        className="font-mono text-[9px] uppercase px-1.5 py-0.5 rounded"
-                        style={{
-                          backgroundColor:
-                            c.status === "passed"
-                              ? "rgba(34, 197, 94, 0.15)"
-                              : c.status === "warning"
-                              ? "rgba(251, 191, 36, 0.15)"
-                              : "rgba(244, 63, 94, 0.15)",
-                          color:
-                            c.status === "passed"
-                              ? "#22c55e"
-                              : c.status === "warning"
-                              ? "#fbbf24"
-                              : "#f43f5e",
-                        }}
+                        className={`ui-chip h-5 shrink-0 uppercase ${
+                          c.status === "passed"
+                            ? "ui-chip-success"
+                            : c.status === "warning"
+                            ? ""
+                            : "ui-chip-error"
+                        }`}
                       >
                         {c.status}
                       </span>
                     </div>
 
-                    <div style={{ fontSize: "11px", color: "#a0a0a0", paddingLeft: "24px" }}>
-                      {c.description}
-                    </div>
+                    <p className="mt-1 pl-5 text-[10.5px] leading-5 text-muted">{c.description}</p>
 
                     {c.fix && (
-                      <div
-                        style={{
-                          marginTop: "4px",
-                          marginLeft: "24px",
-                          padding: "6px 10px",
-                          backgroundColor: "#0a0a0a",
-                          border: "1px solid #2a2a2a",
-                          borderRadius: "4px",
-                          fontFamily: "'IBM Plex Mono', monospace",
-                          fontSize: "10.5px",
-                          color: "#fbbf24",
-                        }}
-                      >
+                      <p className="mt-1.5 ml-5 rounded border border-rule bg-paper px-2 py-1.5 font-mono text-[10px] leading-5 text-warning">
                         Fix: {c.fix}
-                      </div>
+                      </p>
                     )}
                   </div>
                 ))}
               </div>
             </div>
-          ) : (
-            <div style={{ padding: "20px", color: "#71717a", textAlign: "center" }}>
-              Unable to load verification report
-            </div>
-          )}
-        </div>
-
-        {/* Modal Footer */}
-        <div
-          style={{
-            padding: "12px 18px",
-            backgroundColor: "#181818",
-            borderTop: "1px solid #2a2a2a",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-            <Terminal className="w-3.5 h-3.5 text-zinc-500" />
-            <span className="font-mono text-xs text-zinc-400">npx hyperframes check</span>
-          </div>
-
-          <div style={{ display: "flex", gap: "8px" }}>
-            <button
-              onClick={handleCopyCommand}
-              style={{
-                fontSize: "11px",
-                padding: "5px 10px",
-                backgroundColor: "#222222",
-                border: "1px solid #3a3a3a",
-                color: "#f5f5f5",
-              }}
-            >
-              {copiedCli ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
-              <span>{copiedCli ? "Copied" : "Copy CLI Check"}</span>
-            </button>
-            <button
-              onClick={onClose}
-              className="btn-green"
-              style={{ fontSize: "11px", padding: "5px 12px" }}
-            >
-              Done
+          </>
+        ) : (
+          <div className="ui-empty">
+            <ShieldCheck size={20} className="text-faint" />
+            <p className="ui-empty-copy">No verification report yet. Re-run the check.</p>
+            <button onClick={runLint} className="btn-secondary">
+              <RefreshCw size={12} />
+              Re-run check
             </button>
           </div>
-        </div>
+        )}
       </div>
-    </div>
+    </Modal>
   );
 };
-

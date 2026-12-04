@@ -16,10 +16,9 @@ import {
   Eye,
   RefreshCw,
   Sliders,
+  Play,
 } from "lucide-react";
 import { HairlineFigure } from "./HairlineFigure";
-import { Badge } from "@astryxdesign/core/Badge";
-import { Button } from "@astryxdesign/core/Button";
 import {
   QUICK_FFMPEG_SKILLS,
   QuickSkillPreset,
@@ -45,12 +44,12 @@ interface AgenticSkillsPanelProps {
 }
 
 const PRESET_ICONS: Record<string, React.ReactNode> = {
-  remove_silences: <Scissors size={13} className="text-accent shrink-0" strokeWidth={1.5} />,
-  reframe_9_16: <Smartphone size={13} className="text-accent shrink-0" strokeWidth={1.5} />,
-  normalize_audio: <Volume2 size={13} className="text-accent shrink-0" strokeWidth={1.5} />,
-  burn_captions: <Captions size={13} className="text-accent shrink-0" strokeWidth={1.5} />,
-  cinematic_grade: <Sliders size={13} className="text-accent shrink-0" strokeWidth={1.5} />,
-  export_short: <Rocket size={13} className="text-accent shrink-0" strokeWidth={1.5} />,
+  remove_silences: <Scissors size={12} strokeWidth={1.6} />,
+  reframe_9_16: <Smartphone size={12} strokeWidth={1.6} />,
+  normalize_audio: <Volume2 size={12} strokeWidth={1.6} />,
+  burn_captions: <Captions size={12} strokeWidth={1.6} />,
+  cinematic_grade: <Sliders size={12} strokeWidth={1.6} />,
+  export_short: <Rocket size={12} strokeWidth={1.6} />,
 };
 
 export const AgenticSkillsPanel: React.FC<AgenticSkillsPanelProps> = ({
@@ -73,145 +72,142 @@ export const AgenticSkillsPanel: React.FC<AgenticSkillsPanelProps> = ({
     ? Object.values(doctorReport.tools).filter((t) => t.usable === "yes").length
     : 0;
   const workerReady = isBackendOnline && Boolean(doctorReport?.ok);
+  const skillsDisabled = !workerReady || isRunningSkill || !hasSourceAsset;
 
   return (
-    <div className="space-y-3">
-      {/* Header & Unified Doctor Status */}
-      <div className="bg-paper-3 border border-rule p-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Cpu size={13} className="text-accent shrink-0" />
-          <span className="text-xs text-ink font-medium">
-            FFmpeg-Skill Engine
-          </span>
-        </div>
+    <div className="space-y-2.5">
+      {/* Engine status */}
+      <div className="flex items-center justify-between gap-2 rounded-md border border-rule bg-paper-3 px-2.5 py-2">
+        <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-ink">
+          <Cpu size={12} className="shrink-0 text-faint" />
+          <span className="truncate">FFmpeg skills</span>
+        </span>
 
         {isCheckingDoctor ? (
-          <Badge label="Checking" variant="neutral" />
+          <span className="ui-chip h-5 shrink-0 gap-1">
+            <Loader2 size={9} className="animate-spin" />
+            Checking
+          </span>
         ) : workerReady ? (
-          <Badge
-            label={`${usableCount} tools (v${doctorReport?.ffmpeg})`}
-            variant="success"
-          />
+          <span className="ui-chip ui-chip-success h-5 shrink-0 tabular-nums">
+            {usableCount} tools
+          </span>
         ) : (
-          <div className="flex items-center gap-1.5">
-            <Badge label="Worker Offline" variant="warning" />
-            <Button
-              label="Retry"
-              size="sm"
-              variant="secondary"
-              onClick={onRetryDoctor}
-            />
-          </div>
+          <span className="ui-chip h-5 shrink-0 text-warning">Worker offline</span>
         )}
       </div>
 
-      {/* Interactive Hairline Offline State */}
+      {/* Offline recovery */}
       {!isCheckingDoctor && !workerReady && (
-        <div className="bg-paper border border-rule rounded-md p-3 flex flex-col items-center text-center gap-2">
+        <div className="rounded-md border border-rule bg-paper px-3 py-3">
           <HairlineFigure kind="terminal" label="Local FFmpeg worker offline" showCaption={false} />
-          <p className="text-[11px] text-muted leading-relaxed">
-            Start the FastAPI worker on port <span className="font-mono text-ink">8001</span> to run 42 FFmpeg-Skill tools.
+          <p className="mt-2 text-center text-[10.5px] leading-5 text-muted">
+            Start the local worker on port <span className="num text-ink">8001</span> to unlock the
+            FFmpeg toolset.
           </p>
+          <button onClick={onRetryDoctor} className="btn-secondary mt-2 h-7 w-full justify-center text-[10px]">
+            <RefreshCw size={11} />
+            Retry connection
+          </button>
         </div>
       )}
 
-      {/* Quick-Action Skill Triggers (2-column grid, 6 untruncated actions) */}
-      <div className="grid grid-cols-2 gap-2">
+      {/* Presets */}
+      <div className="space-y-1.5">
         {QUICK_FFMPEG_SKILLS.map((preset) => (
           <button
             key={preset.id}
             type="button"
-            disabled={!workerReady || isRunningSkill || !hasSourceAsset}
+            disabled={skillsDisabled}
             onClick={() => onRunQuickSkill(preset)}
             title={
               !workerReady
-                ? "Start local backend worker to run FFmpeg skills"
+                ? "Start the local worker to run FFmpeg skills"
                 : !hasSourceAsset
-                ? "Add a video or audio clip to the timeline first"
-                : preset.description
+                  ? "Add a video or audio clip to the timeline first"
+                  : preset.description
             }
-            className="text-left text-xs px-2.5 py-2 rounded-md border bg-paper-3 hover:bg-paper border-rule hover:border-rule-2 text-ink transition-colors flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="flex w-full items-center gap-2 rounded-md border border-rule bg-paper-3 px-2.5 py-1.5 text-left text-[11px] text-ink-2 transition-colors hover:border-rule-2 hover:bg-paper-4 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
           >
-            {PRESET_ICONS[preset.id]}
-            <span className="leading-tight font-medium">{preset.label}</span>
+            <span className="shrink-0 text-faint">{PRESET_ICONS[preset.id]}</span>
+            <span className="min-w-0 flex-1 leading-4 break-words">{preset.label}</span>
+            <Play size={9} className="shrink-0 text-faint" />
           </button>
         ))}
 
         {onGenerateLook && (
           <button
             type="button"
-            disabled={!workerReady || isRunningSkill || isGeneratingLook || !hasSourceAsset}
+            disabled={skillsDisabled || isGeneratingLook}
             onClick={onGenerateLook}
-            title="Generate 3x2 contact sheet via look.py to visually inspect frames"
-            className="col-span-2 text-xs px-2.5 py-2 border bg-paper-3 hover:bg-paper border-rule hover:border-rule-2 text-ink flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            title="Generate a 3×2 contact sheet of frames for visual verification"
+            className="flex w-full items-center justify-center gap-1.5 rounded-md border border-rule bg-paper-3 px-2.5 py-1.5 text-[11px] text-ink-2 transition-colors hover:border-rule-2 hover:bg-paper-4 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
           >
             {isGeneratingLook ? (
-              <Loader2 size={12} className="animate-spin text-accent" />
+              <Loader2 size={11} className="animate-spin text-accent" />
             ) : (
-              <Eye size={12} className="text-accent" />
+              <Eye size={11} className="text-faint" />
             )}
-            <span>{isGeneratingLook ? "Generating Contact Sheet..." : "Visual Verify (3x2 Sheet)"}</span>
+            {isGeneratingLook ? "Building contact sheet…" : "Visual verify (3×2)"}
           </button>
         )}
       </div>
 
-      {/* Contact Sheet Visual Verification Preview */}
+      {/* Contact sheet preview */}
       {lookSheetUrl && (
-        <div className="bg-paper-3 border border-rule p-2.5 space-y-1.5">
-          <div className="flex items-center justify-between text-xs text-muted">
-            <span className="flex items-center gap-1">
-              <Eye size={11} className="text-accent" />
-              <span>Visual Contact Sheet (look.py)</span>
+        <div className="space-y-1.5 rounded-md border border-rule bg-paper-3 p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex min-w-0 items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-faint">
+              <Eye size={10} className="shrink-0" />
+              Contact sheet
             </span>
             <a
               href={lookSheetUrl}
               target="_blank"
               rel="noreferrer"
-              className="text-accent hover:underline"
+              className="shrink-0 text-[10px] text-accent underline-offset-2 hover:underline"
             >
-              Open Full
+              Open
             </a>
           </div>
           <img
             src={lookSheetUrl}
-            alt="FFmpeg-Skill Visual Verification Contact Sheet"
-            className="w-full border border-rule object-cover"
+            alt="Contact sheet of frames for visual verification"
+            className="w-full rounded border border-rule object-cover"
           />
         </div>
       )}
 
-      {/* Live Probe -> Edit -> Check -> Verify Execution Log */}
+      {/* Execution log */}
       {(skillLogs.length > 0 || isRunningSkill) && (
-        <div className="bg-paper-3 border border-rule p-2.5 space-y-1.5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-muted flex items-center gap-1">
-              <Terminal size={11} className="text-accent" />
-              <span>Probe / Edit / Verify Log</span>
+        <div className="space-y-1.5 rounded-md border border-rule bg-paper-3 p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex min-w-0 items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-faint">
+              <Terminal size={10} className="shrink-0" />
+              Run log
             </span>
-            <div className="flex items-center gap-2">
-              {isRunningSkill && activeJobId && (
-                <button
-                  type="button"
-                  onClick={onCancelSkill}
-                  className="text-xs px-1.5 py-0.5 bg-paper-2 hover:bg-paper text-error border border-error/40 flex items-center gap-1 transition-colors"
-                  title="Cancel running FFmpeg-Skill job"
-                >
-                  <Square size={8} fill="currentColor" />
-                  <span>Cancel</span>
-                </button>
-              )}
-              {!isRunningSkill && (
-                <button
-                  type="button"
-                  onClick={onClearLogs}
-                  className="text-xs text-muted hover:text-ink transition-colors"
-                >
-                  Clear
-                </button>
-              )}
-            </div>
+            {isRunningSkill && activeJobId ? (
+              <button
+                type="button"
+                onClick={onCancelSkill}
+                className="btn-danger h-5 shrink-0 px-1.5 text-[10px]"
+                title="Cancel the running job"
+              >
+                <Square size={7} fill="currentColor" />
+                Stop
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onClearLogs}
+                className="shrink-0 text-[10px] text-faint transition-colors hover:text-ink"
+              >
+                Clear
+              </button>
+            )}
           </div>
-          <div className="max-h-44 overflow-y-auto space-y-1 pr-0.5">
+
+          <div className="max-h-40 space-y-1 overflow-y-auto">
             {skillLogs.map((evt, i) => {
               const isError =
                 evt.event === "step_error" ||
@@ -222,25 +218,25 @@ export const AgenticSkillsPanel: React.FC<AgenticSkillsPanelProps> = ({
               return (
                 <div
                   key={i}
-                  className={`text-xs px-2 py-1.5 border flex items-start gap-1.5 ${
+                  className={`flex items-start gap-1.5 rounded border px-1.5 py-1 text-[10px] leading-4 ${
                     isError
-                      ? "bg-paper border-error/40 text-error"
+                      ? "border-error/30 bg-error-soft text-error"
                       : isDone
-                      ? "bg-paper-2 border-accent/30 text-ink"
-                      : "bg-paper border-rule text-muted"
+                        ? "border-rule bg-paper-2 text-ink-2"
+                        : "border-rule bg-paper text-muted"
                   }`}
                 >
-                  {isStart && <Loader2 size={11} className="animate-spin text-accent shrink-0 mt-0.5" />}
-                  {isDone && <CheckCircle2 size={11} className="text-accent shrink-0 mt-0.5" />}
-                  {isError && <AlertCircle size={11} className="text-error shrink-0 mt-0.5" />}
-                  <div className="min-w-0 flex-1">
+                  {isStart && <Loader2 size={9} className="mt-0.5 shrink-0 animate-spin text-accent" />}
+                  {isDone && <CheckCircle2 size={9} className="mt-0.5 shrink-0 text-success" />}
+                  {isError && <AlertCircle size={9} className="mt-0.5 shrink-0" />}
+                  <div className="min-w-0 flex-1 break-words">
                     {evt.phase && (
-                      <span className="text-xs px-1 py-0.2 bg-paper-3 border border-rule text-ink mr-1.5">
+                      <span className="mr-1 rounded border border-rule bg-paper-3 px-1 font-mono text-[10px] text-faint">
                         {evt.phase}
                       </span>
                     )}
-                    {evt.tool && <span className="text-accent mr-1">{evt.tool}</span>}
-                    <span className="break-words">{evt.message || evt.error}</span>
+                    {evt.tool && <span className="mr-1 font-mono text-[10px] text-accent">{evt.tool}</span>}
+                    {evt.message || evt.error}
                   </div>
                 </div>
               );

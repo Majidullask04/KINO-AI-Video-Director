@@ -131,7 +131,7 @@ export const VersionDiffView: React.FC<VersionDiffViewProps> = ({
               <React.Fragment key={v.id}>
                 <div
                   onClick={() => handleCompare(v.parent_version_id || versions[0]?.id, v.id)}
-                  className={`p-3 rounded-[5px] border min-w-[200px] cursor-pointer transition-all ${
+                  className={`p-3 rounded-[5px] border min-w-[200px] cursor-pointer transition-colors ${
                     isV2
                       ? "bg-[#18181c] border-[#f59e0b]"
                       : isV1
@@ -149,7 +149,7 @@ export const VersionDiffView: React.FC<VersionDiffViewProps> = ({
                         <Check className="w-2.5 h-2.5" /> Approved
                       </span>
                     ) : (
-                      <span className="font-mono text-[9px] text-zinc-500">{v.id.slice(0, 7)}</span>
+                      <span className="font-mono text-[10px] text-zinc-500">{v.id.slice(0, 7)}</span>
                     )}
                   </div>
                   <p className="text-[11px] text-zinc-400 truncate">

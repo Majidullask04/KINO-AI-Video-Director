@@ -30,10 +30,10 @@ export const HyperFramesClipInspector: React.FC<HyperFramesClipInspectorProps> =
 
   if (!decision) {
     return (
-      <div className="p-6 text-center text-zinc-500 text-xs h-full flex flex-col items-center justify-center">
-        <Film className="w-8 h-8 text-zinc-600 mb-2" strokeWidth={1.5} />
-        <p className="font-semibold text-zinc-400 m-0">No Clip Selected</p>
-        <p className="text-[11px] text-zinc-600 mt-1">
+      <div className="p-6 text-center text-faint text-xs h-full flex flex-col items-center justify-center">
+        <Film className="w-8 h-8 text-faint mb-2" strokeWidth={1.5} />
+        <p className="font-semibold text-muted m-0">No Clip Selected</p>
+        <p className="text-[11px] text-faint mt-1">
           Click any clip block on the multitrack timeline to inspect its KINO HTML/CSS attributes.
         </p>
       </div>
@@ -67,9 +67,9 @@ export const HyperFramesClipInspector: React.FC<HyperFramesClipInspectorProps> =
   };
 
   return (
-    <div className="h-full flex flex-col bg-[#141414] text-xs select-none overflow-y-auto p-4 space-y-4">
+    <div className="h-full flex flex-col bg-paper-2 text-xs select-none overflow-y-auto p-4 space-y-4">
       {/* Header */}
-      <div className="flex items-center justify-between pb-3 border-b border-[#2a2a2a]">
+      <div className="flex items-center justify-between pb-3 border-b border-rule">
         <div>
           <div className="flex items-center gap-1.5">
             <span className="tech-tag tech-tag-green">
@@ -79,14 +79,14 @@ export const HyperFramesClipInspector: React.FC<HyperFramesClipInspectorProps> =
               {decision.narrative_beat}
             </span>
           </div>
-          <h3 className="text-sm font-bold text-zinc-200 mt-1 truncate max-w-[240px]">
+          <h3 className="text-sm font-bold text-ink mt-1 truncate max-w-[240px]">
             {decision.source_asset}
           </h3>
         </div>
 
         <button
           onClick={copySnippet}
-          className="p-1 px-2 text-[10.5px] rounded bg-[#1e1e24] border border-[#2a2a2a] text-zinc-300 hover:text-white"
+          className="p-1 px-2 text-[11px] rounded bg-paper-3 border border-rule text-ink-2 hover:text-ink"
           title="Copy KINO HTML Tag"
         >
           {copiedSnippet ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
@@ -96,20 +96,20 @@ export const HyperFramesClipInspector: React.FC<HyperFramesClipInspectorProps> =
 
       {/* HTML Composition Snippet */}
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between text-[10.5px] font-mono text-zinc-500 uppercase">
+        <div className="flex items-center justify-between text-[11px] font-mono text-faint uppercase">
           <span>KINO Composition Element</span>
           <span className="text-success">Valid Contract</span>
         </div>
-        <pre className="p-2.5 rounded bg-[#0a0a0a] border border-[#2a2a2a] text-[10.5px] font-mono text-success overflow-x-auto leading-relaxed">
+        <pre className="p-2.5 rounded bg-paper border border-rule text-[11px] font-mono text-success overflow-x-auto leading-relaxed">
           {htmlSnippet}
         </pre>
       </div>
 
       {/* Timing & Track Specs */}
       <div className="grid grid-cols-2 gap-2 text-[11px] font-mono">
-        <div className="p-2.5 rounded bg-[#18181b] border border-[#2a2a2a] space-y-1">
-          <span className="text-zinc-500 text-[10px] block uppercase">Timeline In / Out</span>
-          <span className="text-zinc-200 font-semibold block">
+        <div className="p-2.5 rounded bg-paper-3 border border-rule space-y-1">
+          <span className="text-faint text-[10px] block uppercase">Timeline In / Out</span>
+          <span className="text-ink font-semibold block">
             {decision.source_in_sec.toFixed(2)}s → {decision.source_out_sec.toFixed(2)}s
           </span>
           <span className="text-success text-[10px] block">
@@ -117,75 +117,75 @@ export const HyperFramesClipInspector: React.FC<HyperFramesClipInspectorProps> =
           </span>
         </div>
 
-        <div className="p-2.5 rounded bg-[#18181b] border border-[#2a2a2a] space-y-1">
-          <span className="text-zinc-500 text-[10px] block uppercase">Track Lane</span>
-          <span className="text-zinc-200 font-semibold block">
+        <div className="p-2.5 rounded bg-paper-3 border border-rule space-y-1">
+          <span className="text-faint text-[10px] block uppercase">Track Lane</span>
+          <span className="text-ink font-semibold block">
             Track {trackIndex} (Primary Video)
           </span>
-          <span className="text-blue-400 text-[10px] block">
+          <span className="text-faint text-[10px] block">
             z-index: 10
           </span>
         </div>
       </div>
 
       {/* Visual Attributes */}
-      <div className="p-3 rounded bg-[#18181b] border border-[#2a2a2a] space-y-2">
-        <div className="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">
+      <div className="p-3 rounded bg-paper-3 border border-rule space-y-2">
+        <div className="text-[10px] font-mono text-faint uppercase tracking-wider">
           Visual & Shot Classification
         </div>
         <div className="flex items-center justify-between">
-          <span className="text-zinc-400">Shot Classification:</span>
+          <span className="text-muted">Shot Classification:</span>
           <span className="tech-tag tech-tag-blue">{decision.shot_type || "B_ROLL"}</span>
         </div>
         <div className="flex items-center justify-between">
-          <span className="text-zinc-400">Motion Energy Level:</span>
+          <span className="text-muted">Motion Energy Level:</span>
           <span className="tech-tag tech-tag-amber">Level {decision.energy_level || 3} / 5</span>
         </div>
         <div className="flex items-center justify-between">
-          <span className="text-zinc-400">Match Confidence:</span>
+          <span className="text-muted">Match Confidence:</span>
           <span className="tech-tag tech-tag-green">{Math.round((decision.match_confidence || 0.95) * 100)}% Confidence</span>
         </div>
       </div>
 
       {/* Director AI Rationale */}
-      <div className="p-3 rounded bg-[#18181b] border border-[#2a2a2a] space-y-1.5">
-        <div className="text-[10px] font-mono text-zinc-500 uppercase tracking-wider flex items-center gap-1.5">
-          <Sparkles className="w-3 h-3 text-amber-400" />
+      <div className="p-3 rounded bg-paper-3 border border-rule space-y-1.5">
+        <div className="text-[10px] font-mono text-faint uppercase tracking-wider flex items-center gap-1.5">
+          <Sparkles className="w-3 h-3 text-accent" />
           <span>Director Editorial Justification</span>
         </div>
-        <p className="text-zinc-300 text-xs leading-relaxed italic m-0">
+        <p className="text-ink-2 text-xs leading-relaxed italic m-0">
           &ldquo;{decision.explanation || "Selected based on narrative pacing requirements and visual tag compatibility in STORYBOARD.md."}&rdquo;
         </p>
       </div>
 
       {/* Quick Action: Apply HyperFrames Block */}
       {onApplyBlock && (
-        <div className="pt-2 border-t border-[#2a2a2a] space-y-2">
-          <div className="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">
+        <div className="pt-2 border-t border-rule space-y-2">
+          <div className="text-[10px] font-mono text-faint uppercase tracking-wider">
             Quick Block Overlays
           </div>
           <div className="grid grid-cols-2 gap-2">
             <button
               onClick={() => onApplyBlock("beat-freeze-cut", decision.order)}
-              className="text-[10.5px] p-2 rounded bg-[#0a0a0a] border border-[#2a2a2a] hover:border-success/40 text-zinc-300"
+              className="text-[11px] p-2 rounded bg-paper border border-rule hover:border-rule-2 text-ink-2"
             >
               + Freeze Cut
             </button>
             <button
               onClick={() => onApplyBlock("kinetic-title", decision.order)}
-              className="text-[10.5px] p-2 rounded bg-[#0a0a0a] border border-[#2a2a2a] hover:border-blue-500/40 text-zinc-300"
+              className="text-[11px] p-2 rounded bg-paper border border-rule hover:border-rule-2 text-ink-2"
             >
               + Kinetic Title
             </button>
             <button
               onClick={() => onApplyBlock("camcorder-hud", decision.order)}
-              className="text-[10.5px] p-2 rounded bg-[#0a0a0a] border border-[#2a2a2a] hover:border-purple-500/40 text-zinc-300"
+              className="text-[11px] p-2 rounded bg-paper border border-rule hover:border-rule-2 text-ink-2"
             >
               + Camcorder HUD
             </button>
             <button
               onClick={() => onApplyBlock("ai-chat-reveal", decision.order)}
-              className="text-[10.5px] p-2 rounded bg-[#0a0a0a] border border-[#2a2a2a] hover:border-amber-500/40 text-zinc-300"
+              className="text-[11px] p-2 rounded bg-paper border border-rule hover:border-rule-2 text-ink-2"
             >
               + Prompt Terminal
             </button>

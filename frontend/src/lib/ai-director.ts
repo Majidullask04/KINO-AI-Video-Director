@@ -645,7 +645,7 @@ export function executeBuiltinRule(
             style: {
               ...c.style,
               fontFamily: "'Playfair Display', serif",
-              color: "#FBBF24",
+              color: "#E9A23B",
               shadow: "0 0 24px rgba(251, 191, 36, 0.5)",
               fontWeight: 700,
             },
@@ -670,7 +670,7 @@ export function executeBuiltinRule(
           style: {
             fontFamily: "'Playfair Display', serif",
             fontSize: 28,
-            color: "#FBBF24",
+            color: "#E9A23B",
             fontWeight: 700,
             shadow: "0 0 20px rgba(251, 191, 36, 0.5)",
             textAlign: "center",
@@ -689,7 +689,7 @@ export function executeBuiltinRule(
           style: {
             fontFamily: "'Playfair Display', serif",
             fontSize: 28,
-            color: "#FBBF24",
+            color: "#E9A23B",
             fontWeight: 700,
             shadow: "0 0 20px rgba(251, 191, 36, 0.5)",
             textAlign: "center",
@@ -716,7 +716,7 @@ export function executeBuiltinRule(
         width: 1080,
         height: 1920,
         aspectRatio: "9:16",
-        background: { type: "gradient", value: "linear-gradient(180deg, #181817 0%, #0A0A09 100%)" },
+        background: { type: "gradient", value: "linear-gradient(180deg, #161B22 0%, #090B0E 100%)" },
       },
       message: "Built-in Rule: Formatted stage canvas to 9:16 Vertical (1080×1920).",
       actionsTaken,
@@ -732,7 +732,7 @@ export function executeBuiltinRule(
         width: 1920,
         height: 1080,
         aspectRatio: "16:9",
-        background: { type: "color", value: "#0A0A0A" },
+        background: { type: "color", value: "#090B0E" },
       },
       message: "Built-in Rule: Formatted stage canvas to 16:9 Landscape (1920×1080).",
       actionsTaken,
@@ -933,7 +933,7 @@ Respond ONLY with a JSON object conforming to this schema:
     {
       "action": "updateClipStyle",
       "clipId": "clip-id-or-index",
-      "style": { "fontSize": 40, "color": "#FBBF24", "fontFamily": "Inter, sans-serif" },
+      "style": { "fontSize": 40, "color": "#E9A23B", "fontFamily": "Inter, sans-serif" },
       "animation": "pop"
     },
     {
@@ -1215,7 +1215,7 @@ Respond ONLY with a JSON object conforming to this schema:
             trackIndex: 0,
             text: line,
             transform: { x: 0, y: 30, width: 85, height: 16, scale: 1, rotation: 0, opacity: 1 },
-            style: { fontSize: 30, color: "#FBBF24", fontFamily: "'Playfair Display', serif", fontWeight: 700, textAlign: "center", shadow: "0 0 20px rgba(251,191,36,0.5)" },
+            style: { fontSize: 30, color: "#E9A23B", fontFamily: "'Playfair Display', serif", fontWeight: 700, textAlign: "center", shadow: "0 0 20px rgba(251,191,36,0.5)" },
             animation: { in: "word-reveal", out: "fade", duration: 0.5 },
           }));
         nextClips = [...nextClips, ...captionClips];

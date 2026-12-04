@@ -87,7 +87,7 @@ export function SettingsView({
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "12px" }}>
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <Cpu size={16} color="#10B981" />
+              <Cpu size={16} color="#54B882" />
               <h2 style={{ fontSize: "15px", fontWeight: 700, color: "#F4F4F6", margin: 0 }}>
                 Host Environment & KINO Prerequisites
               </h2>
@@ -114,7 +114,7 @@ export function SettingsView({
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "4px" }}>
               <span style={{ fontSize: "10px", fontFamily: "ui-monospace, monospace", color: "#71717A" }}>NODE.JS ENGINE</span>
               {prereqs?.node_valid ? (
-                <span style={{ color: "#10B981", fontSize: "10px", display: "flex", alignItems: "center", gap: "3px" }}>
+                <span style={{ color: "#54B882", fontSize: "10px", display: "flex", alignItems: "center", gap: "3px" }}>
                   <CheckCircle2 size={12} /> Valid (&ge;22)
                 </span>
               ) : (
@@ -132,7 +132,7 @@ export function SettingsView({
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "4px" }}>
               <span style={{ fontSize: "10px", fontFamily: "ui-monospace, monospace", color: "#71717A" }}>FFMPEG & FFPROBE</span>
               {prereqs?.ffmpeg_available && prereqs?.ffprobe_available ? (
-                <span style={{ color: "#10B981", fontSize: "10px", display: "flex", alignItems: "center", gap: "3px" }}>
+                <span style={{ color: "#54B882", fontSize: "10px", display: "flex", alignItems: "center", gap: "3px" }}>
                   <CheckCircle2 size={12} /> Installed
                 </span>
               ) : (
@@ -150,7 +150,7 @@ export function SettingsView({
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "4px" }}>
               <span style={{ fontSize: "10px", fontFamily: "ui-monospace, monospace", color: "#71717A" }}>HYPERFRAMES CLI</span>
               {prereqs?.hyperframes_available ? (
-                <span style={{ color: "#10B981", fontSize: "10px", display: "flex", alignItems: "center", gap: "3px" }}>
+                <span style={{ color: "#54B882", fontSize: "10px", display: "flex", alignItems: "center", gap: "3px" }}>
                   <CheckCircle2 size={12} /> Operational
                 </span>
               ) : (
@@ -159,7 +159,7 @@ export function SettingsView({
                 </span>
               )}
             </div>
-            <div style={{ fontSize: "16px", fontWeight: 700, color: "#10B981", fontFamily: "ui-monospace, monospace" }}>
+            <div style={{ fontSize: "16px", fontWeight: 700, color: "#54B882", fontFamily: "ui-monospace, monospace" }}>
               v{prereqs?.hyperframes_version || "0.8.225"}
             </div>
           </div>
@@ -167,7 +167,7 @@ export function SettingsView({
           <div style={{ backgroundColor: "#0C0C0E", border: "1px solid #1F1F26", borderRadius: "6px", padding: "12px" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "4px" }}>
               <span style={{ fontSize: "10px", fontFamily: "ui-monospace, monospace", color: "#71717A" }}>STATE STORAGE</span>
-              <span style={{ color: "#E29224", fontSize: "10px" }}>Local-First</span>
+              <span style={{ color: "#E9A23B", fontSize: "10px" }}>Local-First</span>
             </div>
             <div style={{ fontSize: "14px", fontWeight: 700, color: "#F4F4F6", fontFamily: "ui-monospace, monospace" }}>
               projects/ (No DB)
@@ -213,7 +213,7 @@ export function SettingsView({
                     {ag.name}
                   </span>
                   {ag.available ? (
-                    <span style={{ fontSize: "9.5px", color: "#10B981", fontFamily: "ui-monospace, monospace" }}>
+                    <span style={{ fontSize: "9.5px", color: "#54B882", fontFamily: "ui-monospace, monospace" }}>
                       ● Installed
                     </span>
                   ) : (
@@ -239,7 +239,7 @@ export function SettingsView({
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "12px" }}>
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <SlidersHorizontal size={16} color="#E29224" />
+              <SlidersHorizontal size={16} color="#E9A23B" />
               <h2 style={{ fontSize: "15px", fontWeight: 700, color: "#F4F4F6", margin: 0 }}>
                 Director Style Preferences & frame.md Tokens
               </h2>
@@ -269,7 +269,7 @@ export function SettingsView({
             <tbody>
               {preferences.map((p) => (
                 <tr key={p.id} style={{ borderBottom: "1px solid #16161A" }}>
-                  <td style={{ padding: "10px 14px", fontFamily: "ui-monospace, monospace", color: "#E29224", fontSize: "11px" }}>
+                  <td style={{ padding: "10px 14px", fontFamily: "ui-monospace, monospace", color: "#E9A23B", fontSize: "11px" }}>
                     {p.category}
                   </td>
                   <td style={{ padding: "10px 14px", color: "#F4F4F6" }}>

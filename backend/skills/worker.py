@@ -793,6 +793,25 @@ async def run_agentic_pipeline(
 # Milestone 2: Transcript-First Editing (Transcribe + Text-to-Cut)
 # ----------------------------------------------------------------------
 
+def _fmt_srt_ts(seconds: float) -> str:
+    ms_total = max(0, int(round(seconds * 1000)))
+    hrs, rem = divmod(ms_total, 3_600_000)
+    mins, rem = divmod(rem, 60_000)
+    secs, ms = divmod(rem, 1000)
+    return f"{hrs:02d}:{mins:02d}:{secs:02d},{ms:03d}"
+
+
+def _write_srt_sidecar(srt_path: Path, segments: List[Dict[str, Any]]) -> None:
+    lines: List[str] = []
+    for idx, seg in enumerate(segments, start=1):
+        st = _fmt_srt_ts(float(seg.get("start") or 0.0))
+        en = _fmt_srt_ts(float(seg.get("end") or 0.0))
+        txt = str(seg.get("text") or "").strip()
+        if txt:
+            lines.append(f"{idx}\n{st} --> {en}\n{txt}\n")
+    srt_path.write_text("\n".join(lines), encoding="utf-8")
+
+
 def transcribe_asset(
     project_id: str,
     asset_filename: str,
@@ -924,11 +943,13 @@ except Exception:
         "created_at": int(time.time() * 1000),
     }
     sidecar_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    srt_sidecar_path = input_path.parent / f"{input_path.stem}.srt"
+    _write_srt_sidecar(srt_sidecar_path, payload["segments"])
     try:
         update_asset_transcript(uid, project_id, input_path.name, payload)
     except Exception:
         pass
-    return {**payload, "cached": False, "transcript_file": sidecar_path.name}
+    return {**payload, "cached": False, "transcript_file": sidecar_path.name, "srt_file": srt_sidecar_path.name}
 
 
 async def run_transcript_cuts_pipeline(

@@ -129,13 +129,13 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
   };
 
   return (
-    <div className="bg-[#141414] border-l border-[#2a2a2a] flex flex-col h-full select-none">
+    <div className="bg-paper-2 border-l border-rule flex flex-col h-full select-none">
       {/* 1. Header: HyperFrames Agent Copilot + Skills Badges */}
-      <div className="px-3.5 py-2.5 border-b border-[#2a2a2a] bg-[#18181b] flex flex-col gap-2 shrink-0">
+      <div className="px-3.5 py-2.5 border-b border-rule bg-paper-3 flex flex-col gap-2 shrink-0">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Sparkles className="w-3.5 h-3.5 text-accent" strokeWidth={1.8} />
-            <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-100">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-ink">
               KINO Director Agent
             </h2>
           </div>
@@ -148,21 +148,21 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
         <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
           <button
             onClick={() => setInputPrompt("/hyperframes ")}
-            className="text-[9.5px] font-mono px-2 py-0.5 rounded bg-[#0a0a0a] border border-[#2a2a2a] text-zinc-400 hover:text-accent hover:border-accent/30"
+            className="text-[10px] font-mono px-2 py-0.5 rounded bg-paper border border-rule text-muted hover:text-accent hover:border-accent/30"
             title="KINO Core Skill"
           >
             /hyperframes
           </button>
           <button
             onClick={() => setInputPrompt("/hyperframes-registry ")}
-            className="text-[9.5px] font-mono px-2 py-0.5 rounded bg-[#0a0a0a] border border-[#2a2a2a] text-zinc-400 hover:text-purple-400 hover:border-purple-500/30"
+            className="text-[10px] font-mono px-2 py-0.5 rounded bg-paper border border-rule text-muted hover:text-accent hover:border-accent/30"
             title="Blocks & Components Catalog"
           >
             /registry
           </button>
           <button
             onClick={() => setInputPrompt("/media-use ")}
-            className="text-[9.5px] font-mono px-2 py-0.5 rounded bg-[#0a0a0a] border border-[#2a2a2a] text-zinc-400 hover:text-blue-400 hover:border-blue-500/30"
+            className="text-[10px] font-mono px-2 py-0.5 rounded bg-paper border border-rule text-muted hover:text-accent hover:border-accent/30"
             title="Audio & Media Normalization"
           >
             /media-use
@@ -170,25 +170,25 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
         </div>
 
         {/* System Status Indicators */}
-        <div className="grid grid-cols-3 gap-1.5 text-[9.5px]">
-          <div className="px-2 py-1 rounded bg-[#0a0a0a] border border-[#2a2a2a] flex items-center justify-between">
-            <span className="text-zinc-500">Contract</span>
+        <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+          <div className="px-2 py-1 rounded bg-paper border border-rule flex items-center justify-between">
+            <span className="text-faint">Contract</span>
             <span className="text-success font-mono">Passed</span>
           </div>
-          <div className="px-2 py-1 rounded bg-[#0a0a0a] border border-[#2a2a2a] flex items-center justify-between">
-            <span className="text-zinc-500">Model</span>
-            <span className="text-zinc-300 font-mono">Gemini 2.5</span>
+          <div className="px-2 py-1 rounded bg-paper border border-rule flex items-center justify-between">
+            <span className="text-faint">Model</span>
+            <span className="text-ink-2 font-mono">Gemini 2.5</span>
           </div>
-          <div className="px-2 py-1 rounded bg-[#0a0a0a] border border-[#2a2a2a] flex items-center justify-between">
-            <span className="text-zinc-500">Seeking</span>
+          <div className="px-2 py-1 rounded bg-paper border border-rule flex items-center justify-between">
+            <span className="text-faint">Seeking</span>
             <span className="text-success font-mono">30 FPS</span>
           </div>
         </div>
 
         {/* Memory Strip: Active style rules */}
         {creatorPreferences.length > 0 && (
-          <div className="p-2 rounded bg-[#0a0a0a] border border-[#2a2a2a] text-[10px] space-y-1.5">
-            <div className="flex items-center gap-1.5 text-zinc-400 font-mono text-[9px] uppercase tracking-wider">
+          <div className="p-2 rounded bg-paper border border-rule text-[10px] space-y-1.5">
+            <div className="flex items-center gap-1.5 text-muted font-mono text-[10px] uppercase tracking-wider">
               <Bookmark className="w-2.5 h-2.5 text-accent" />
               <span>Learned Style Rules ({creatorPreferences.length})</span>
             </div>
@@ -196,7 +196,7 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
               {creatorPreferences.slice(0, 2).map((pref) => (
                 <span
                   key={pref.id}
-                  className="tech-tag tech-tag-green text-[9.5px] py-0.5 normal-case font-sans truncate max-w-full"
+                  className="tech-tag tech-tag-green text-[10px] py-0.5 normal-case font-sans truncate max-w-full"
                 >
                   &quot;{pref.rule_text}&quot;
                 </span>
@@ -211,23 +211,21 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
         {messages.map((m) => (
           <div
             key={m.id}
-            className={`flex flex-col ${
-              m.sender === "user" ? "items-end" : "items-start"
-            }`}
+            className={`flex flex-col ${m.sender === "user" ? "items-end" : "items-start"
+              }`}
           >
             <div
-              className={`max-w-[92%] p-2.5 rounded-[5px] text-xs leading-relaxed ${
-                m.sender === "user"
-                  ? "bg-[#222222] text-[#f5f5f5] border border-[#3a3a3a] font-medium"
-                  : "bg-[#18181b] text-zinc-300 border border-[#2a2a2a]"
-              }`}
+              className={`max-w-[92%] p-2.5 rounded-[5px] text-xs leading-relaxed ${m.sender === "user"
+                  ? "bg-paper-3 text-ink border border-rule-2 font-medium"
+                  : "bg-paper-3 text-ink-2 border border-rule"
+                }`}
             >
               <p className="whitespace-pre-line m-0">{m.text}</p>
 
               {/* Execution Steps Trace Card */}
               {m.executionSteps && (
-                <div className="mt-2 pt-2 border-t border-[#2a2a2a] space-y-1 text-[10px] text-zinc-400">
-                  <div className="text-[9px] uppercase font-semibold text-zinc-400 tracking-wider">
+                <div className="mt-2 pt-2 border-t border-rule space-y-1 text-[10px] text-muted">
+                  <div className="text-[10px] uppercase font-semibold text-muted tracking-wider">
                     Editorial Actions:
                   </div>
                   {m.executionSteps.map((step, idx) => (
@@ -241,25 +239,25 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
 
               {/* Memory Indicator Chip */}
               {m.learnedPreference && (
-                <div className="mt-2 pt-2 border-t border-[#2a2a2a] flex items-center gap-1.5 text-[10px] text-success font-mono">
+                <div className="mt-2 pt-2 border-t border-rule flex items-center gap-1.5 text-[10px] text-success font-mono">
                   <Bookmark className="w-3 h-3 shrink-0" />
                   <span>Saved to your director style preferences</span>
                 </div>
               )}
             </div>
-            <span className="text-[9px] text-zinc-500 mt-1 px-1 font-mono">
+            <span className="text-[10px] text-faint mt-1 px-1 font-mono">
               {m.timestamp}
             </span>
           </div>
         ))}
 
         {isRevising && (
-          <div className="p-3 rounded bg-[#18181b] border border-[#2a2a2a] text-xs text-zinc-300 space-y-1.5 animate-pulse">
+          <div className="p-3 rounded bg-paper-3 border border-rule text-xs text-ink-2 space-y-1.5">
             <div className="flex items-center gap-2 font-medium text-accent">
               <RefreshCw className="w-3 h-3 animate-spin text-accent" />
               <span>KINO Director Agent is revising timeline...</span>
             </div>
-            <div className="text-[10px] text-zinc-500 font-mono">
+            <div className="text-[10px] text-faint font-mono">
               Evaluating candidate clips • Updating HTML composition • Running contract gate
             </div>
           </div>
@@ -267,8 +265,8 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
       </div>
 
       {/* Quick Revision Directives */}
-      <div className="px-3 py-2 border-t border-[#2a2a2a] bg-[#18181b]">
-        <div className="flex items-center justify-between text-[9px] text-zinc-500 uppercase tracking-wider font-mono font-medium mb-1.5">
+      <div className="px-3 py-2 border-t border-rule bg-paper-3">
+        <div className="flex items-center justify-between text-[10px] text-faint uppercase tracking-wider font-mono font-medium mb-1.5">
           <span>AI AGENT DIRECTIVES</span>
           <span className="text-accent">QUICK PROMPTS</span>
         </div>
@@ -279,17 +277,17 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
                 type="button"
                 onClick={() => executeRevision(item.prompt)}
                 disabled={isRevising}
-                className="text-[11px] bg-[#141414] hover:bg-[#222222] text-zinc-300 hover:text-white px-2 py-1.5 rounded border border-[#2a2a2a] transition-all text-left truncate font-normal flex-1 flex items-center justify-between disabled:opacity-50"
+                className="text-[11px] bg-paper-2 hover:bg-paper-3 text-ink-2 hover:text-ink px-2 py-1.5 rounded border border-rule transition-colors text-left truncate font-normal flex-1 flex items-center justify-between disabled:opacity-50"
                 title={`Apply: ${item.prompt}`}
               >
                 <span className="truncate">{item.label}</span>
-                <span className="text-[9px] font-mono text-accent font-medium uppercase shrink-0 ml-1">Run</span>
+                <span className="text-[10px] font-mono text-accent font-medium uppercase shrink-0 ml-1">Run</span>
               </button>
               <button
                 type="button"
                 onClick={() => setInputPrompt(item.prompt)}
                 disabled={isRevising}
-                className="text-[10px] text-zinc-500 hover:text-zinc-300 px-2 py-1.5 rounded bg-[#141414] border border-[#2a2a2a] shrink-0 font-mono"
+                className="text-[10px] text-faint hover:text-muted px-2 py-1.5 rounded bg-paper-2 border border-rule shrink-0 font-mono"
                 title="Edit prompt text"
               >
                 Edit
@@ -302,7 +300,7 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
       {/* Input Form */}
       <form
         onSubmit={handleSubmit}
-        className="border-t border-[#2a2a2a] bg-[#141414]"
+        className="border-t border-rule bg-paper-2"
         style={{ display: "flex", gap: "8px", padding: "10px", alignItems: "center" }}
       >
         <input
@@ -311,7 +309,7 @@ export const DirectorChat: React.FC<DirectorChatProps> = ({
           onChange={(e) => setInputPrompt(e.target.value)}
           placeholder="Adjust rhythm, swap clip, or apply block..."
           disabled={isRevising}
-          className="flex-1 text-xs bg-[#0a0a0a] border border-[#2a2a2a] text-zinc-200 rounded px-2.5 py-1.5 focus:border-[#3a3a3a] transition-all disabled:opacity-50 placeholder:text-zinc-600 font-sans"
+          className="flex-1 text-xs bg-paper border border-rule text-ink rounded px-2.5 py-1.5 focus:border-rule-2 transition-colors disabled:opacity-50 placeholder:text-faint font-sans"
         />
         <button
           type="submit"

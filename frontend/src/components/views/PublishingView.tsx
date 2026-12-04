@@ -27,11 +27,11 @@ export function PublishingView({
           alignItems: "center",
           justifyContent: "space-between",
           gap: "16px",
-          borderLeft: "3px solid #10B981",
+          borderLeft: "3px solid #54B882",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-          <ShieldCheck size={20} strokeWidth={1.75} color="#10B981" />
+          <ShieldCheck size={20} strokeWidth={1.75} color="#54B882" />
           <div>
             <h3 style={{ fontSize: "13.5px", fontWeight: 600, color: "#F4F4F6", margin: "0 0 2px 0" }}>
               Human-in-the-Loop Producer Gate
@@ -108,7 +108,7 @@ export function PublishingView({
                   {channel.name}
                 </span>
               </div>
-              <span className="tech-tag" style={{ color: channel.connected ? "#10B981" : "#71717A" }}>
+              <span className="tech-tag" style={{ color: channel.connected ? "#54B882" : "#71717A" }}>
                 {channel.connected ? "Connected" : "Disconnected"}
               </span>
             </div>
@@ -120,13 +120,13 @@ export function PublishingView({
             <div style={{ display: "flex", flexDirection: "column", gap: "6px", fontSize: "11px" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                 <span style={{ color: "#8E8E98" }}>Aspect-Ratio Compatibility:</span>
-                <span style={{ color: channel.aspectOk ? "#10B981" : "#E29224", fontWeight: 500 }}>
+                <span style={{ color: channel.aspectOk ? "#54B882" : "#E9A23B", fontWeight: 500 }}>
                   {channel.aspectOk ? "Verified (16:9 Match)" : "Scale / Crop Required"}
                 </span>
               </div>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                 <span style={{ color: "#8E8E98" }}>Audio / Copyright Clearance:</span>
-                <span style={{ color: "#10B981", fontWeight: 500 }}>Cleared (Royalty-Free)</span>
+                <span style={{ color: "#54B882", fontWeight: 500 }}>Cleared (Royalty-Free)</span>
               </div>
             </div>
 
@@ -149,18 +149,18 @@ export function PublishingView({
         <div
           style={{
             backgroundColor: "#101014",
-            border: "1px solid #10B981",
+            border: "1px solid #54B882",
             borderRadius: "5px",
             padding: "12px 16px",
             display: "flex",
             alignItems: "center",
             gap: "10px",
             fontSize: "12px",
-            color: "#E29224",
+            color: "#E9A23B",
             fontFamily: "ui-monospace, monospace",
           }}
         >
-          <CheckCircle2 size={16} color="#10B981" />
+          <CheckCircle2 size={16} color="#54B882" />
           <span>Staged dispatch confirmed in project registry ledger. Manual producer sign-off holds release until approval.</span>
         </div>
       )}

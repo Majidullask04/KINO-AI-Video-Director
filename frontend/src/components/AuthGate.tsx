@@ -10,7 +10,8 @@ import {
   signUpWithEmail,
   signOutUser,
 } from "@/lib/firebase";
-import { Film, LogOut, Mail, Lock, Sparkles, AlertCircle } from "lucide-react";
+import { LogOut, Mail, Lock, AlertCircle, Loader2, ArrowRight } from "lucide-react";
+import { BrandLogo } from "./BrandLogo";
 
 interface AuthGateProps {
   children: React.ReactNode;
@@ -18,19 +19,20 @@ interface AuthGateProps {
 
 export function UserAuthPill({ user }: { user: User }) {
   return (
-    <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-elevated/80 border border-hairline text-xs">
-      <div className="w-5 h-5 rounded-full bg-accent/20 border border-accent/40 flex items-center justify-center text-[10px] font-semibold text-accent uppercase shrink-0">
+    <div className="flex items-center gap-2 rounded-md border border-rule bg-paper-3 px-2 py-1">
+      <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-accent-line bg-accent-soft text-[10px] font-semibold uppercase text-accent">
         {(user.displayName || user.email || "U")[0]}
       </div>
-      <span className="truncate max-w-[130px] text-ink-muted">
+      <span className="max-w-[130px] truncate text-[11px] text-muted">
         {user.displayName || user.email}
       </span>
       <button
         onClick={() => signOutUser()}
         title="Sign out"
-        className="p-1 rounded hover:bg-white/10 text-ink-muted hover:text-ink transition-colors"
+        aria-label="Sign out"
+        className="ui-icon-btn h-6 w-6 shrink-0"
       >
-        <LogOut className="w-3.5 h-3.5" />
+        <LogOut className="h-3 w-3" />
       </button>
     </div>
   );
@@ -55,15 +57,22 @@ export function AuthGate({ children }: AuthGateProps) {
 
   if (!isFirebaseConfigured) {
     return (
-      <div className="min-h-screen bg-paper text-ink flex items-center justify-center p-6">
-        <div className="max-w-md w-full rounded-2xl bg-panel border border-hairline p-6 space-y-4">
+      <div className="flex min-h-screen items-center justify-center overflow-y-auto bg-paper p-6 text-ink">
+        <div className="w-full max-w-md space-y-4 rounded-lg border border-rule bg-paper-2 p-6">
           <div className="flex items-center gap-2.5 text-warning">
-            <AlertCircle className="w-5 h-5" />
-            <h1 className="text-base font-semibold text-ink">Firebase Configuration Required</h1>
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <h1 className="text-[14px] font-semibold text-ink">Firebase keys are missing</h1>
           </div>
-          <p className="text-sm text-ink-muted leading-relaxed">
-            Add your Firebase web app keys to <code className="text-ink bg-elevated px-1.5 py-0.5 rounded">frontend/.env.local</code>{" "}
-            (see <code className="text-ink bg-elevated px-1.5 py-0.5 rounded">frontend/.env.example</code>) and restart the frontend server.
+          <p className="text-[12px] leading-6 text-muted">
+            Add your Firebase web app keys to{" "}
+            <code className="rounded border border-rule bg-paper-3 px-1.5 py-0.5 font-mono text-[11px] text-ink-2">
+              frontend/.env.local
+            </code>{" "}
+            (see{" "}
+            <code className="rounded border border-rule bg-paper-3 px-1.5 py-0.5 font-mono text-[11px] text-ink-2">
+              frontend/.env.example
+            </code>
+            ) and restart the server.
           </p>
         </div>
       </div>
@@ -72,10 +81,10 @@ export function AuthGate({ children }: AuthGateProps) {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-paper text-ink flex items-center justify-center">
-        <div className="flex items-center gap-3 text-sm text-ink-muted">
-          <div className="w-4 h-4 rounded-full border-2 border-accent border-t-transparent animate-spin" />
-          <span>Connecting to KINO Studio…</span>
+      <div className="flex min-h-screen items-center justify-center overflow-y-auto bg-paper text-ink">
+        <div className="flex items-center gap-2.5 text-[12px] text-muted">
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+          Connecting to the studio…
         </div>
       </div>
     );
@@ -105,106 +114,158 @@ export function AuthGate({ children }: AuthGateProps) {
       try {
         await signInWithGoogle();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Google Sign-In failed");
+        setError(err instanceof Error ? err.message : "Google sign-in failed");
       } finally {
         setSubmitting(false);
       }
     };
 
     return (
-      <div className="min-h-screen bg-paper text-ink flex items-center justify-center p-6">
-        <div className="max-w-md w-full rounded-2xl bg-panel border border-hairline p-8 shadow-2xl space-y-6">
-          <div className="space-y-2 text-center">
-            <div className="mx-auto w-11 h-11 rounded-xl bg-accent/15 border border-accent/30 flex items-center justify-center text-accent">
-              <Film className="w-5 h-5" />
-            </div>
-            <h1 className="text-xl font-semibold tracking-tight text-ink">KINO Video Director</h1>
-            <p className="text-xs text-ink-muted">
-              Sign in to sync your projects, timelines, and AI edits in Firestore
+      <div className="flex min-h-screen overflow-y-auto bg-paper text-ink">
+        {/* Brand column */}
+        <aside className="hidden w-[46%] shrink-0 flex-col justify-between border-r border-rule bg-paper-2 p-10 lg:flex xl:w-[50%] xl:p-12">
+          <BrandLogo />
+
+          <div className="max-w-sm">
+            <h1 className="text-[26px] font-medium leading-[1.2] tracking-[-0.02em] text-ink">
+              Direct the cut,
+              <br />
+              not the timeline.
+            </h1>
+            <p className="mt-3 text-[12.5px] leading-6 text-muted">
+              A deterministic non-linear studio for agents and editors. Storyboards, compositions,
+              and renders live in one project folder.
             </p>
+
+            <dl className="mt-8 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-rule pt-6">
+              {[
+                ["Engine", "HyperFrames"],
+                ["Render", "Native FFmpeg"],
+                ["Storage", "Local disk"],
+                ["Sync", "Firestore"],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <dt className="font-mono text-[10px] uppercase tracking-[0.1em] text-faint">{label}</dt>
+                  <dd className="mt-0.5 text-[11.5px] text-ink-2">{value}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
 
-          {error && (
-            <div className="rounded-lg bg-red-500/10 border border-red-500/30 px-3 py-2 text-xs text-red-300">
-              {error}
-            </div>
-          )}
+          <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-faint">
+            Local first · Free by default
+          </p>
+        </aside>
 
-          <button
-            type="button"
-            onClick={handleGoogle}
-            disabled={submitting}
-            className="w-full py-2.5 px-4 rounded-xl bg-elevated hover:bg-white/10 border border-hairline text-sm font-medium text-ink flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
-          >
-            <Sparkles className="w-4 h-4 text-accent" />
-            <span>Continue with Google</span>
-          </button>
-
-          <div className="relative flex items-center py-1">
-            <div className="flex-grow border-t border-hairline" />
-            <span className="px-3 text-[11px] uppercase tracking-wider text-ink-muted">or</span>
-            <div className="flex-grow border-t border-hairline" />
-          </div>
-
-          <form onSubmit={handleSubmit} className="space-y-3.5">
-            <div className="space-y-1">
-              <label className="text-xs text-ink-muted block">Email</label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="director@studio.com"
-                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-elevated border border-hairline text-sm text-ink placeholder:text-ink-muted/60 focus:outline-none focus:border-accent/50"
-                />
-              </div>
+        {/* Form column */}
+        <main className="flex min-h-screen flex-1 items-center justify-center p-6 sm:p-10">
+          <div className="w-full max-w-[360px]">
+            <div className="lg:hidden">
+              <BrandLogo />
             </div>
 
-            <div className="space-y-1">
-              <label className="text-xs text-ink-muted block">Password</label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-elevated border border-hairline text-sm text-ink placeholder:text-ink-muted/60 focus:outline-none focus:border-accent/50"
-                />
-              </div>
-            </div>
+            <h2 className="mt-6 text-[18px] font-medium tracking-[-0.01em] text-ink lg:mt-0">
+              {mode === "signin" ? "Sign in" : "Create your account"}
+            </h2>
+            <p className="mt-1 text-[11.5px] leading-5 text-muted">
+              {mode === "signin"
+                ? "Your projects and timelines stay synced to this account."
+                : "Start a studio and keep your work in one place."}
+            </p>
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full py-2.5 px-4 rounded-xl bg-accent hover:bg-accent-hover text-accent-ink font-semibold text-sm transition-colors disabled:opacity-50"
-            >
-              {submitting
-                ? "Please wait…"
-                : mode === "signin"
-                ? "Sign In"
-                : "Create Account"}
-            </button>
-          </form>
-
-          <p className="text-center text-xs text-ink-muted">
-            {mode === "signin" ? "New to KINO?" : "Already have an account?"}{" "}
             <button
               type="button"
-              onClick={() => {
-                setError(null);
-                setMode(mode === "signin" ? "signup" : "signin");
-              }}
-              className="text-accent hover:underline font-medium"
+              onClick={handleGoogle}
+              disabled={submitting}
+              className="btn-secondary mt-6 h-9 w-full justify-center"
             >
-              {mode === "signin" ? "Create an account" : "Sign in"}
+              Continue with Google
+              <ArrowRight size={13} />
             </button>
-          </p>
-        </div>
+
+            <div className="my-5 flex items-center gap-3">
+              <span className="h-px flex-1 bg-rule" />
+              <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-faint">or email</span>
+              <span className="h-px flex-1 bg-rule" />
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                className="mb-4 flex items-start gap-2 rounded-md border border-error/30 bg-error-soft px-3 py-2 text-[11px] leading-5 text-error"
+              >
+                <AlertCircle size={12} className="mt-0.5 shrink-0" />
+                <span className="min-w-0 break-words">{error}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-3">
+              <div>
+                <label htmlFor="auth-email" className="ui-label">
+                  Email
+                </label>
+                <div className="relative">
+                  <Mail
+                    size={13}
+                    className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint"
+                  />
+                  <input
+                    id="auth-email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="director@studio.com"
+                    className="ui-input h-9 pl-8"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="auth-password" className="ui-label">
+                  Password
+                </label>
+                <div className="relative">
+                  <Lock
+                    size={13}
+                    className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint"
+                  />
+                  <input
+                    id="auth-password"
+                    type="password"
+                    required
+                    minLength={6}
+                    autoComplete={mode === "signin" ? "current-password" : "new-password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="At least 6 characters"
+                    className="ui-input h-9 pl-8"
+                  />
+                </div>
+              </div>
+
+              <button type="submit" disabled={submitting} className="btn-primary h-9 w-full justify-center">
+                {submitting && <Loader2 size={13} className="animate-spin" />}
+                {submitting ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}
+              </button>
+            </form>
+
+            <p className="mt-4 text-center text-[11px] text-muted">
+              {mode === "signin" ? "New to KINO?" : "Already have an account?"}{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setMode(mode === "signin" ? "signup" : "signin");
+                }}
+                className="font-medium text-accent underline-offset-2 hover:underline"
+              >
+                {mode === "signin" ? "Create an account" : "Sign in"}
+              </button>
+            </p>
+          </div>
+        </main>
       </div>
     );
   }

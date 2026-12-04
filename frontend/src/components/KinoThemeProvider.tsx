@@ -1,13 +1,12 @@
 "use client";
 
 import React from "react";
-import { Theme } from "@astryxdesign/core/theme";
-import { kinoTheme } from "@/app/kino-theme";
 
+/**
+ * The studio now owns its design tokens in `app/tokens.css`. The previous
+ * Astryx theme wrapper injected a second, conflicting reset at runtime, so
+ * this shell stays deliberately inert.
+ */
 export function KinoThemeProvider({ children }: { children: React.ReactNode }) {
-  return (
-    <Theme theme={kinoTheme} mode="dark">
-      {children}
-    </Theme>
-  );
+  return <>{children}</>;
 }

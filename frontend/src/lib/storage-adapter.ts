@@ -181,7 +181,7 @@ export async function createProject(params: {
   // Initialize standard starter files in IndexedDB
   const starterStoryboard = `# Storyboard: ${project.title}\n\n## Creative Brief\nDirecting: ${project.title}\n\n## Narrative Beats\n- Beat 1: Hook (0s-3s)\n- Beat 2: Core Concept (3s-6s)\n- Beat 3: Features & Demo (6s-9s)\n- Beat 4: Call to Action (9s-12s)\n`;
   const starterScript = `# Script: ${project.title}\n\n[Hook] Welcome to KINO Studio.\n[Body] Edit any element manually or with AI.\n[CTA] Export in browser or local MP4.\n`;
-  const starterFrameMd = `# Brand Tokens: ${project.title}\n\n- Primary Accent: #E29224\n- Canvas Background: #0A0A0A\n- Typography: Inter, sans-serif\n`;
+  const starterFrameMd = `# Brand Tokens: ${project.title}\n\n- Primary Accent: #E9A23B\n- Canvas Background: #090B0E\n- Typography: Inter, sans-serif\n`;
 
   await saveFile(projId, "STORYBOARD.md", starterStoryboard);
   await saveFile(projId, "SCRIPT.md", starterScript);
@@ -895,7 +895,7 @@ export async function createSampleMediaAssets(projectId: string): Promise<LocalA
     vCtx.font = "bold 52px Inter, sans-serif";
     vCtx.textAlign = "center";
     vCtx.fillText("KINO CYBER DRIFT", 640, 350);
-    vCtx.fillStyle = "#E29224";
+    vCtx.fillStyle = "#E9A23B";
     vCtx.font = "bold 24px monospace";
     vCtx.fillText("SAMPLE MEDIA // 1080P COMPOSITION", 640, 410);
 
@@ -934,7 +934,7 @@ export async function createSampleMediaAssets(projectId: string): Promise<LocalA
     vCtx.font = "bold 52px Inter, sans-serif";
     vCtx.textAlign = "center";
     vCtx.fillText("GOLDEN HOUR BEAT", 640, 350);
-    vCtx.fillStyle = "#FBBF24";
+    vCtx.fillStyle = "#E9A23B";
     vCtx.font = "bold 24px monospace";
     vCtx.fillText("AMBER SERIF GRADE // SCENE 02", 640, 410);
 
@@ -1022,7 +1022,7 @@ async function seedStarterProject(): Promise<Project> {
         trackIndex: 0,
         text: "KINO AI Video Director",
         transform: { x: 0, y: 0, width: 85, height: 20, scale: 1, rotation: 0, opacity: 1 },
-        style: { fontSize: 52, color: "#E29224", fontWeight: 800, fontFamily: "Inter, sans-serif", shadow: "0 4px 24px rgba(0,0,0,0.8)" },
+        style: { fontSize: 52, color: "#E9A23B", fontWeight: 800, fontFamily: "Inter, sans-serif", shadow: "0 4px 24px rgba(0,0,0,0.8)" },
         animation: { in: "pop", out: "fade", duration: 0.4 },
       },
       // Track 0: Amber Serif Captions (3.5s to 7.5s)
@@ -1035,7 +1035,7 @@ async function seedStarterProject(): Promise<Project> {
         trackIndex: 0,
         text: "Zero Cost · Direct Canvas Edit · Instant Export",
         transform: { x: 0, y: 30, width: 85, height: 16, scale: 1, rotation: 0, opacity: 1 },
-        style: { fontSize: 30, color: "#FBBF24", fontWeight: 700, fontFamily: "'Playfair Display', serif", shadow: "0 0 20px rgba(251,191,36,0.5)" },
+        style: { fontSize: 30, color: "#E9A23B", fontWeight: 700, fontFamily: "'Playfair Display', serif", shadow: "0 0 20px rgba(251,191,36,0.5)" },
         animation: { in: "word-reveal", out: "fade", duration: 0.5 },
       },
       // Track 0: Call to Action (7.5s to 12.0s)

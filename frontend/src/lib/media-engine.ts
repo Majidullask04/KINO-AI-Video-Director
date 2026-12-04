@@ -268,7 +268,7 @@ export function createStarterComposition(): TimelineProjectState {
       trackIndex: 0,
       text: "KINO AI VIDEO DIRECTOR",
       transform: { x: 0, y: 0, width: 90, height: 20, scale: 1, rotation: 0, opacity: 1 },
-      style: { fontSize: 56, color: "#E29224", fontWeight: 800, fontFamily: "Inter, sans-serif", textAlign: "center", shadow: "0 4px 30px rgba(226,146,36,0.45)" },
+      style: { fontSize: 56, color: "#E9A23B", fontWeight: 800, fontFamily: "Inter, sans-serif", textAlign: "center", shadow: "0 4px 30px rgba(226,146,36,0.45)" },
       animation: { in: "pop", out: "fade", duration: 0.45 },
     },
     {
@@ -280,7 +280,7 @@ export function createStarterComposition(): TimelineProjectState {
       trackIndex: 0,
       text: "Zero Cost · Direct Canvas Edit · Instant Export",
       transform: { x: 0, y: 30, width: 85, height: 16, scale: 1, rotation: 0, opacity: 1 },
-      style: { fontSize: 30, color: "#FBBF24", fontWeight: 700, fontFamily: "'Playfair Display', serif", textAlign: "center", shadow: "0 0 20px rgba(251,191,36,0.5)" },
+      style: { fontSize: 30, color: "#E9A23B", fontWeight: 700, fontFamily: "'Playfair Display', serif", textAlign: "center", shadow: "0 0 20px rgba(251,191,36,0.5)" },
       animation: { in: "word-reveal", out: "fade", duration: 0.5 },
     },
     {

@@ -166,7 +166,7 @@ export const ProjectDirectivesInspector: React.FC<ProjectDirectivesInspectorProp
             style={{
               padding: "4px 10px",
               fontSize: "10px",
-              backgroundColor: isDirty ? "#E29224" : "#27272A",
+              backgroundColor: isDirty ? "#E9A23B" : "#27272A",
               border: "none",
               color: isDirty ? "#000" : "#71717A",
               fontWeight: 600,
@@ -186,10 +186,10 @@ export const ProjectDirectivesInspector: React.FC<ProjectDirectivesInspectorProp
       {/* Status Bar */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "10px", color: "#71717A", fontFamily: "'IBM Plex Mono', monospace" }}>
         <span>
-          Editing: <strong style={{ color: "#F4F4F6" }}>{activeFile}</strong> {isDirty && <span style={{ color: "#E29224" }}>(modified)</span>}
+          Editing: <strong style={{ color: "#F4F4F6" }}>{activeFile}</strong> {isDirty && <span style={{ color: "#E9A23B" }}>(modified)</span>}
         </span>
         {statusMessage && (
-          <span style={{ color: "#10B981", display: "flex", alignItems: "center", gap: "4px" }}>
+          <span style={{ color: "#54B882", display: "flex", alignItems: "center", gap: "4px" }}>
             <CheckCircle2 size={11} />
             {statusMessage}
           </span>
@@ -262,7 +262,7 @@ export const ProjectDirectivesInspector: React.FC<ProjectDirectivesInspectorProp
               padding: "6px 8px",
               fontFamily: "'IBM Plex Mono', monospace",
               fontSize: "9.5px",
-              color: "#10B981",
+              color: "#54B882",
               whiteSpace: "pre-wrap",
             }}
           >

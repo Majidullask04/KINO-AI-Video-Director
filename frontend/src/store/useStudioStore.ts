@@ -103,7 +103,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   width: 1920,
   height: 1080,
   aspectRatio: "16:9",
-  background: { type: "color", value: "#0A0A0A" },
+  background: { type: "color", value: "#090B0E" },
 
   playback: {
     currentTime: 0,
@@ -183,7 +183,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         width: next.width ?? 1920,
         height: next.height ?? 1080,
         aspectRatio: next.aspectRatio || "16:9",
-        background: next.background || { type: "color", value: "#0A0A0A" },
+        background: next.background || { type: "color", value: "#090B0E" },
       });
     }
   },

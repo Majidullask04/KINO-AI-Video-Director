@@ -96,7 +96,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       {/* 2. Project Selector */}
       <div className="pt-1 pb-1">
         <div className="flex items-center justify-between px-1 mb-1.5" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <span className="text-[9px] font-mono font-semibold uppercase tracking-wider text-zinc-500">
+          <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-zinc-500">
             COMPOSITION
           </span>
           <button
@@ -176,12 +176,12 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         <div className="px-2.5 py-2 rounded bg-[#141414] border border-[#2a2a2a] text-[10px] leading-relaxed text-zinc-400">
           <div className="flex items-center justify-between" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <span className="text-zinc-300 flex items-center gap-1.5" style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
+              <span className="w-1.5 h-1.5 rounded-full bg-success" />
               <span className="font-mono font-medium">KINO</span>
             </span>
-            <span className="text-success font-mono text-[9.5px]">Deterministic 30fps</span>
+            <span className="text-success font-mono text-[10px]">Deterministic 30fps</span>
           </div>
-          <div className="text-zinc-500 font-mono text-[9.5px] mt-1 flex justify-between">
+          <div className="text-zinc-500 font-mono text-[10px] mt-1 flex justify-between">
             <span>Local CLI Bridge</span>
             <span className="text-success">FFmpeg 9.1 • Firestore</span>
           </div>

@@ -200,7 +200,7 @@ export const ExportView: React.FC<ExportViewProps> = ({
           {/* CLI Pipeline Instructions */}
           <div className="p-3 bg-[#0a0a0a] rounded border border-[#2a2a2a] space-y-2 mt-2">
             <div className="flex items-center justify-between">
-              <span className="font-mono text-[10.5px] text-zinc-400 flex items-center gap-1.5">
+              <span className="font-mono text-[11px] text-zinc-400 flex items-center gap-1.5">
                 <Terminal className="w-3.5 h-3.5 text-accent" />
                 <span>KINO CLI Commands</span>
               </span>
@@ -276,7 +276,7 @@ export const ExportView: React.FC<ExportViewProps> = ({
                     </span>
                     <span className="font-semibold text-zinc-200">{d.narrative_beat}</span>
                   </div>
-                  <span className="font-mono text-zinc-400 text-[10.5px]">
+                  <span className="font-mono text-zinc-400 text-[11px]">
                     {d.source_in_sec.toFixed(1)}s - {d.source_out_sec.toFixed(1)}s
                   </span>
                 </div>

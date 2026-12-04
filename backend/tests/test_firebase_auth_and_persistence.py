@@ -211,3 +211,50 @@ def test_ytdlp_url_validation_and_auth_guard(fake_firebase):
     client = TestClient(app)
     r = client.post("/api/ingest/url", json={"project_id": "p1", "url": "https://example.com/v.mp4"})
     assert r.status_code == 401
+
+
+def test_temp_cleanup_and_transcribe_endpoint(fake_firebase, monkeypatch):
+    from backend.skills.worker import _cleanup_temp_files, resolve_sandboxed_path
+    from backend.main import app
+
+    _, test_projects_dir = fake_firebase
+    assets_dir = Path(test_projects_dir, "uid_alice", "demo", "assets")
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    raw_file = assets_dir / "raw_clip.mp4"
+    tmp_prev = assets_dir / "out_fit_tmp123.mp4"
+    final_out = assets_dir / "out_export_final.mp4"
+    raw_file.write_bytes(b"raw")
+    tmp_prev.write_bytes(b"prev")
+    final_out.write_bytes(b"final")
+
+    _cleanup_temp_files([tmp_prev, final_out], keep_path=final_out)
+    assert raw_file.exists()
+    assert not tmp_prev.exists()
+    assert final_out.exists()
+
+    # Mock subprocess.run inside transcribe_asset to verify .transcript.json + .srt caching
+    import subprocess
+    import backend.skills.worker as wk
+
+    fake_stdout = json.dumps({
+        "ok": True,
+        "engine": "openai-whisper:cpu",
+        "language": "en",
+        "segments": [{"id": "seg-1", "start": 0.0, "end": 1.8, "text": "Hello KINO", "words": []}],
+    })
+
+    def _fake_subproc(*args, **kwargs):
+        return subprocess.CompletedProcess(args=args[0], returncode=0, stdout=fake_stdout, stderr="")
+
+    monkeypatch.setattr(wk.subprocess, "run", _fake_subproc)
+    client = TestClient(app)
+    r = client.post(
+        "/api/skills/ffmpeg/transcribe",
+        headers={"Authorization": "Bearer token-alice"},
+        json={"project_id": "demo", "asset_filename": "raw_clip.mp4", "force": True},
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["segments"][0]["text"] == "Hello KINO"
+    assert (assets_dir / "raw_clip.transcript.json").is_file()
+    assert (assets_dir / "raw_clip.srt").is_file()

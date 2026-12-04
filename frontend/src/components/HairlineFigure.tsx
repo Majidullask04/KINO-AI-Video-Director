@@ -57,7 +57,7 @@ export const HairlineFigure: React.FC<HairlineFigureProps> = ({
   return (
     <div
       className={`flex flex-col items-center justify-center select-none ${className}`}
-      style={{ "--hairline-plate": "#0B0D10" } as React.CSSProperties}
+      style={{ "--hairline-plate": "#090B0E" } as React.CSSProperties}
     >
       <div
         ref={hostRef}
