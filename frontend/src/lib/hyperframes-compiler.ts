@@ -39,6 +39,43 @@ function toSeconds(value: number): string {
   return Number(value || 0).toFixed(2);
 }
 
+const ASSET_API_RE = /\/api\/projects\/[^/]+\/assets\/([^/?#]+)/i;
+
+/**
+ * Resolves a clip to a persisted, render-safe `src`.
+ *
+ * `clip.sourceUrl` is frequently a transient browser `blob:` URL (IndexedDB
+ * previews), which headless Chrome refuses to load during
+ * `npx hyperframes check`/`render`. The on-disk asset filename
+ * (`clip.sourceAsset`) always wins, producing `./assets/<filename>`.
+ *
+ * Returns `null` when only a blob/data URL exists; callers skip that clip and
+ * log a warning rather than writing an unrenderable composition to disk.
+ */
+export function resolveClipSource(clip: TimelineClip): string | null {
+  const asset = String(clip.sourceAsset || "").trim();
+  if (asset) {
+    if (asset.startsWith("blob:") || asset.startsWith("data:")) return null;
+    if (/^https?:\/\//i.test(asset)) return asset;
+    const bare = asset.replace(/^\.?\/?assets\//i, "");
+    const filename = bare.split("/").filter(Boolean).pop();
+    if (!filename) return null;
+    return `./assets/${filename}`;
+  }
+
+  const url = String(clip.sourceUrl || "").trim();
+  if (!url || url.startsWith("blob:") || url.startsWith("data:")) return null;
+
+  const apiMatch = url.match(ASSET_API_RE);
+  if (apiMatch) return `./assets/${decodeURIComponent(apiMatch[1])}`;
+
+  const assetMatch = url.match(/^(?:\.\/)?assets\/(.+)$/i);
+  if (assetMatch) return `./assets/${assetMatch[1]}`;
+
+  if (/^https?:\/\//i.test(url)) return url;
+  return null;
+}
+
 export function compileTimelineToHtml(
   state: TimelineProjectState,
   title: string = "KINO Production"
@@ -74,7 +111,13 @@ export function compileTimelineToHtml(
     const initialOpacity = start > 0 ? 0 : 1;
 
     if (clip.type === "audio") {
-      const audioSrc = clip.sourceUrl || "assets/" + (clip.sourceAsset || "audio_bed.mp3");
+      const audioSrc = resolveClipSource(clip);
+      if (!audioSrc) {
+        console.warn(
+          `[hyperframes-compiler] Skipping audio clip "${clip.name || clip.id}": no persisted assets/<filename> source (blob URL). Upload the asset to the project first.`
+        );
+        continue;
+      }
       const audioVolume = Number(((clip.audio?.volume ?? 100) / 100) || 0.8);
       clipNodes.push(
         [
@@ -87,7 +130,6 @@ export function compileTimelineToHtml(
           '        data-duration="' + toSeconds(dur) + '"',
           '        data-track-index="' + trackIdx + '"',
           '        data-track-kind="audio"',
-          '        data-composition-id="main"',
           '        data-volume="' + audioVolume.toFixed(2) + '"',
           '        preload="auto"',
           "      ></audio>",
@@ -106,7 +148,6 @@ export function compileTimelineToHtml(
         data-duration="${toSeconds(dur)}"
         data-track-index="${trackIdx}"
         data-track-kind="text"
-        data-composition-id="main"
         data-element="text"
         style="position: absolute; left: 0px; top: 0px; width: ${state.width || 1920}px; height: ${state.height || 1080}px; display: flex; align-items: center; justify-content: center; opacity: ${initialOpacity}; z-index: ${zIndex};"
       >
@@ -122,30 +163,54 @@ export function compileTimelineToHtml(
       continue;
     }
 
-    const src = clip.sourceUrl || `assets/${clip.sourceAsset || "video.mp4"}`;
-    const hasAudio = clip.audio && !clip.audio.muted && (clip.audio.volume ?? 100) > 0;
-    const timedStyle =
-      clip.type === "image"
-        ? `position: absolute; left: 0px; top: 0px; width: ${state.width || 1920}px; height: ${state.height || 1080}px; object-fit: cover; opacity: ${initialOpacity}; z-index: ${zIndex};`
-        : `position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: ${initialOpacity};`;
+    const src = resolveClipSource(clip);
+    if (!src) {
+      console.warn(
+        `[hyperframes-compiler] Skipping ${clip.type} clip "${clip.name || clip.id}": no persisted assets/<filename> source (blob URL). Upload the asset to the project first.`
+      );
+      continue;
+    }
 
-    clipNodes.push(`      <!-- ${clip.type === "image" ? "Image" : "Video"} Clip: ${escapeHtml(clip.name || "Media")} -->
-      <${clip.type === "image" ? "img" : "video"}
-        id="${clipId}"
-        class="clip ${clip.type === "image" ? "" : "video-clip"}"
-        src="${src}"
-        data-start="${toSeconds(start)}"
-        data-duration="${toSeconds(dur)}"
-        data-track-index="${trackIdx}"
-        data-track-kind="video"
-        data-composition-id="main"
-        data-element="${clip.type}"
-        data-has-audio="${hasAudio ? "true" : "false"}"
-        preload="auto"
-        muted
-        playsinline
-        style="${timedStyle}"
-      />`);
+    const isImage = clip.type === "image";
+    const audioVolume = clip.audio?.muted ? 0 : Number(clip.audio?.volume ?? 100) / 100;
+    const hasAudio = !isImage && !clip.audio?.muted && (clip.audio?.volume ?? 100) > 0;
+    const timedStyle = isImage
+      ? `position: absolute; left: 0px; top: 0px; width: ${state.width || 1920}px; height: ${state.height || 1080}px; object-fit: cover; opacity: ${initialOpacity}; z-index: ${zIndex};`
+      : `position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: ${initialOpacity};`;
+
+    const mediaAttrs = [
+      `id="${clipId}"`,
+      `class="clip${isImage ? "" : " video-clip"}"`,
+      `src="${src}"`,
+      `data-start="${toSeconds(start)}"`,
+      `data-duration="${toSeconds(dur)}"`,
+      `data-track-index="${trackIdx}"`,
+      `data-track-kind="video"`,
+      `data-element="${clip.type}"`,
+      ...(isImage
+        ? ['data-has-audio="false"']
+        : hasAudio
+          ? ['data-has-audio="true"', `data-volume="${audioVolume.toFixed(2)}"`]
+          : ['data-has-audio="false"', 'data-volume="0"', "muted"]),
+      'preload="auto"',
+      ...(isImage ? [] : ['playsinline']),
+      `style="${timedStyle}"`,
+    ];
+
+    // HyperFrames requires an explicit closing tag for <video>; a self-closed
+    // `<video />` makes the parser swallow every following element. `<img />`
+    // has no end tag, so self-closing is correct there.
+    clipNodes.push(
+      isImage
+        ? `      <!-- Image Clip: ${escapeHtml(clip.name || "Media")} -->
+      <img
+        ${mediaAttrs.join("\n        ")}
+      />`
+        : `      <!-- Video Clip: ${escapeHtml(clip.name || "Media")} -->
+      <video
+        ${mediaAttrs.join("\n        ")}
+      ></video>`
+    );
 
     gsapTweens.push(`      tl.fromTo("#${clipId}", { opacity: 0, scale: 1.02 }, { opacity: 1, scale: 1, duration: 0.12, ease: "power2.out" }, ${toSeconds(start)});
       tl.to("#${clipId}", { opacity: 0, duration: 0.08, ease: "power1.in" }, ${toSeconds(start + dur - 0.08)});`);

@@ -84,3 +84,18 @@ When any local coding agent (Claude Code, Gemini CLI, OpenCode, Codex, or Antigr
 
 3. **Render deterministic video:**
    - Run `npx hyperframes render projects/<project-id> -o projects/<project-id>/assets/output.mp4`.
+
+---
+
+## 3. Desktop Packaging (Electron shell)
+
+The native app (`desktop/`) is the primary way users run KINO. Keep these invariants when editing:
+
+1. **One backend origin:** `http://127.0.0.1:8001` everywhere — `desktop/main.ts` (`BACKEND_PORT`), `scripts/build-frontend.mjs` (`NEXT_PUBLIC_API_URL`), and `frontend/src/utils/media.ts` (`API_BASE` / `getBackendUrl()`). Never reintroduce `8000`.
+2. **Runtime config wins:** UI code resolves the backend through `getBackendUrl()` (reads `window.kinoDesktop` first, then `API_BASE`). Do not hardcode host:port strings in components.
+3. **Stable frontend origin:** `startStaticFrontendServer` runs on 3847 (incrementing when busy). Never use `listen(0)` — it resets `localStorage`, Zustand persisted stores and Firebase Auth origins on every launch.
+4. **Writable storage only:** packaged builds must write to `KINO_PROJECTS_DIR` (`<userData>/projects`) and `KINO_DATA_DIR` (`<userData>/state`). Any new module that touches `projects/` must import `get_projects_dir()` from `backend/paths.py`, and local persistence must go through `backend/db/local_store.py` instead of deriving a path from `__file__`.
+5. **No system Python in production:** packaged apps launch the PyInstaller binary in `desktop/resources/backend-bin/`. Dev prefers `backend/venv/`, then `python3`/`python`.
+6. **Rebuild after backend edits:** `npm run bundle:backend -- --force`, otherwise the packaged binary keeps the old Python code.
+
+Full build/run instructions live in [DESKTOP.md](DESKTOP.md).

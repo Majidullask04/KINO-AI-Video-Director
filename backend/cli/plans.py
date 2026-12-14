@@ -6,20 +6,19 @@ and local Git checkpoint commits.
 """
 
 import os
-import json
+import re
 import time
-import asyncio
 import logging
 from typing import Dict, Any, List, Optional, AsyncGenerator
 
 from backend.cli.runner import (
-    run_command_sync,
-    get_augmented_env,
-    AGENT_PROFILES,
-    PROJECTS_DIR
+    run_command_async,
+    stream_command,
+    build_agent_args,
+    kill_project_process,
 )
 from backend.projects.manager import (
-    get_project_dir,
+    ensure_project_workspace,
     create_git_checkpoint,
     read_file,
     write_file,
@@ -111,20 +110,27 @@ def get_blueprint_by_id(plan_id: str) -> Optional[Dict[str, Any]]:
     """Finds blueprint by ID."""
     return next((p for p in PLAN_BLUEPRINTS if p["id"] == plan_id), None)
 
-# Active execution process registry for process cancellation
-ACTIVE_PLAN_PROCESSES: Dict[str, asyncio.subprocess.Process] = {}
-
 def kill_active_plan_process(project_id: str) -> bool:
-    """Kills any running subprocess for the project."""
-    proc = ACTIVE_PLAN_PROCESSES.get(project_id)
-    if proc:
-        try:
-            proc.kill()
-            ACTIVE_PLAN_PROCESSES.pop(project_id, None)
-            return True
-        except Exception as e:
-            logger.warning(f"Error killing process: {e}")
-    return False
+    """Kills any running agent/plan subprocess for the project."""
+    return kill_project_process(project_id)
+
+
+_ERROR_COUNT_RE = re.compile(r"\b([1-9]\d*)\s+error\(s\)", re.IGNORECASE)
+
+
+def _check_failed(exit_code: int, output: str) -> bool:
+    """Interprets `npx hyperframes check` output.
+
+    The CLI can print a per-section "0 error(s)" line while the overall report
+    still failed (StaticGuard/runtime errors), so an explicit non-zero error
+    count or failure glyph always wins over exit code 0.
+    """
+    if exit_code != 0:
+        return True
+    if _ERROR_COUNT_RE.search(output or ""):
+        return True
+    return "✗" in (output or "") or "Invalid HyperFrame contract" in (output or "")
+
 
 async def run_autonomous_plan_stream(
     project_id: str,
@@ -138,7 +144,9 @@ async def run_autonomous_plan_stream(
     automatic npx hyperframes check verification, self-healing diagnostic feedback loop,
     and Git checkpoint commits.
     """
-    proj_dir = get_project_dir(project_id)
+    # Resolves existing (legacy or scoped) folders and scaffolds a missing one
+    # instead of failing with "Project directory not found".
+    proj_dir = ensure_project_workspace(project_id)
     if not os.path.isdir(proj_dir):
         yield {"type": "error", "message": f"Project directory not found: {project_id}"}
         return
@@ -156,8 +164,6 @@ async def run_autonomous_plan_stream(
         "stages_count": len(stages),
         "timestamp": int(time.time() * 1000)
     }
-
-    env = get_augmented_env()
 
     for stage_idx, stage in enumerate(stages):
         stage_name = stage.get("name", f"Stage {stage_idx + 1}")
@@ -182,26 +188,20 @@ async def run_autonomous_plan_stream(
                     "text": f"\n🔍 [Quality Gate] Running `npx hyperframes check` (Attempt {attempt + 1}/{max_retries + 1})...\n"
                 }
 
-                check_proc = await asyncio.create_subprocess_exec(
-                    "npx", "hyperframes", "check",
+                res = await run_command_async(
+                    ["npx", "hyperframes", "check"],
                     cwd=proj_dir,
-                    env=env,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE
+                    timeout=180,
+                    project_id=project_id,
                 )
-                ACTIVE_PLAN_PROCESSES[project_id] = check_proc
-                stdout_b, stderr_b = await check_proc.communicate()
-                ACTIVE_PLAN_PROCESSES.pop(project_id, None)
+                combined_report = f"{res.get('stdout', '')}\n{res.get('stderr', '')}".strip()
+                check_failed = _check_failed(int(res.get("exit_code", -1)), combined_report)
 
-                stdout_text = stdout_b.decode("utf-8", errors="replace")
-                stderr_text = stderr_b.decode("utf-8", errors="replace")
-                combined_report = f"{stdout_text}\n{stderr_text}".strip()
-
-                if check_proc.returncode == 0 and "Check passed" in combined_report and "0 error(s)" in combined_report:
+                if not check_failed:
                     passed = True
                     yield {
                         "type": "stdout",
-                        "text": f"\n✨ [Quality Gate PASSED] HyperFrames check passed with 0 errors!\n"
+                        "text": "\n✨ [Quality Gate PASSED] HyperFrames check passed with 0 errors!\n"
                     }
                     # Create Git checkpoint commit
                     commit_hash = create_git_checkpoint(
@@ -234,8 +234,24 @@ async def run_autonomous_plan_stream(
                             f"class='clip' with data-start and data-duration on every timed element, type floor >= 28px, "
                             f"and no audio-with-mute conflicts."
                         )
-                        # Invoke agent to heal
-                        await _execute_agent_command(agent_id, healing_prompt, proj_dir, env, project_id)
+                        # Invoke agent to heal, streaming its output live.
+                        try:
+                            heal_cmd = _build_agent_cmd(agent_id, healing_prompt)
+                        except FileNotFoundError as exc:
+                            yield {"type": "error", "message": str(exc)}
+                            break
+
+                        async for event in stream_command(
+                            heal_cmd, cwd=proj_dir, timeout=900, project_id=project_id
+                        ):
+                            if event.get("type") != "exit":
+                                yield event
+
+                        yield {
+                            "type": "workspace_updated",
+                            "project_id": project_id,
+                            "source": "self_heal",
+                        }
                     else:
                         yield {
                             "type": "stdout",
@@ -259,26 +275,25 @@ async def run_autonomous_plan_stream(
                 "text": f"\n🚀 [{agent_id.upper()}] Executing {stage_name}...\nPrompt: {stage_prompt[:200]}...\n"
             }
 
-            cmd_args = _build_agent_cmd(agent_id, stage_prompt)
-            proc = await asyncio.create_subprocess_exec(
-                *cmd_args,
-                cwd=proj_dir,
-                env=env,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT
-            )
-            ACTIVE_PLAN_PROCESSES[project_id] = proc
+            exit_code: Optional[int] = None
+            try:
+                cmd = _build_agent_cmd(agent_id, stage_prompt)
+            except FileNotFoundError as exc:
+                yield {"type": "error", "message": str(exc)}
+                return
 
-            if proc.stdout:
-                while True:
-                    line = await proc.stdout.readline()
-                    if not line:
-                        break
-                    line_str = line.decode("utf-8", errors="replace")
-                    yield {"type": "stdout", "text": line_str}
+            async for event in stream_command(cmd, cwd=proj_dir, timeout=900, project_id=project_id):
+                if event.get("type") == "exit":
+                    exit_code = int(event.get("exit_code", -1))
+                else:
+                    yield event
 
-            await proc.wait()
-            ACTIVE_PLAN_PROCESSES.pop(project_id, None)
+            if exit_code is None:
+                yield {
+                    "type": "error",
+                    "message": f"Agent '{agent_id}' did not report an exit code.",
+                }
+                return
 
             # Create Git checkpoint after stage
             commit_hash = create_git_checkpoint(
@@ -295,8 +310,13 @@ async def run_autonomous_plan_stream(
             yield {
                 "type": "stage_complete",
                 "stage_index": stage_idx,
-                "exit_code": proc.returncode,
+                "exit_code": exit_code,
                 "commit_hash": commit_hash
+            }
+            yield {
+                "type": "workspace_updated",
+                "project_id": project_id,
+                "source": "plan",
             }
 
     yield {
@@ -308,35 +328,4 @@ async def run_autonomous_plan_stream(
 
 def _build_agent_cmd(agent_id: str, prompt: str) -> List[str]:
     """Constructs command arguments for the specified agent profile."""
-    if agent_id == "claude":
-        return ["claude", "--print", prompt]
-    elif agent_id == "gemini":
-        return ["gemini", prompt]
-    elif agent_id == "opencode":
-        return ["opencode", prompt]
-    elif agent_id == "codex":
-        return ["codex", prompt]
-    else:
-        # Fallback to shell script or echo simulation if binary not installed
-        import shutil
-        if shutil.which(agent_id):
-            return [agent_id, prompt]
-        return ["sh", "-c", f"echo '[KINO Agent Bridge: Running Plan Directive]' && echo '{prompt}' >> .agent_directives.log"]
-
-async def _execute_agent_command(agent_id: str, prompt: str, proj_dir: str, env: Dict[str, str], project_id: str):
-    """Internal helper to execute agent subprocess during self-healing."""
-    cmd = _build_agent_cmd(agent_id, prompt)
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            cwd=proj_dir,
-            env=env,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL
-        )
-        ACTIVE_PLAN_PROCESSES[project_id] = proc
-        await proc.wait()
-        ACTIVE_PLAN_PROCESSES.pop(project_id, None)
-    except Exception as e:
-        logger.warning(f"Agent healing execution error: {e}")
-
+    return build_agent_args(agent_id, prompt)

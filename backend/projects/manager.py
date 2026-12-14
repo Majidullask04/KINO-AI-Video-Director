@@ -21,17 +21,26 @@ import logging
 from functools import lru_cache
 from typing import Dict, Any, List, Optional
 
+from backend.paths import get_bin_dir, get_projects_dir
+
 logger = logging.getLogger("kino.workspace")
 
-PROJECTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "projects"))
-BIN_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "bin"))
+# KINO_PROJECTS_DIR is injected by the desktop shell (packaged apps cannot write
+# inside the .app bundle); it falls back to <repo>/projects for source runs.
+PROJECTS_DIR = get_projects_dir()
+BIN_DIR = get_bin_dir()
 BIN_FFPROBE = os.path.join(BIN_DIR, "ffprobe")
 BIN_FFMPEG = os.path.join(BIN_DIR, "ffmpeg")
 
 
 def ensure_projects_root() -> str:
-    """Ensures the root projects/ directory exists."""
+    """Ensures the projects root exists and is writable (it lives in user data when packaged)."""
     os.makedirs(PROJECTS_DIR, exist_ok=True)
+    if not os.access(PROJECTS_DIR, os.W_OK):
+        logger.warning(
+            "Projects root %s is not writable; set KINO_PROJECTS_DIR to a user-writable path.",
+            PROJECTS_DIR,
+        )
     return PROJECTS_DIR
 
 def _safe_segment(val: str, fallback: str = "default") -> str:
@@ -42,11 +51,56 @@ def _safe_segment(val: str, fallback: str = "default") -> str:
 
 
 def get_project_dir(project_id: str, uid: str = "default") -> str:
-    """Returns absolute path to a user-scoped project directory: projects/{uid}/{projectId}/."""
+    """Returns the absolute project directory, preferring existing workspaces.
+
+    Resolution order (matches the desktop upgrade contract):
+        1. projects/<uid>/<projectId>/   — current user-scoped layout
+        2. projects/<projectId>/         — legacy flat layout (showcase-production)
+        3. projects/<uid>/<projectId>/   — path to create for a new project
+
+    Existing directories always win, so the CLI bridge (which has no auth
+    context) and older installs keep editing the workspace that is already on
+    disk instead of silently creating a second copy.
+    """
     ensure_projects_root()
     safe_uid = _safe_segment(uid, "default")
     safe_pid = _safe_segment(project_id, "project")
-    return os.path.join(PROJECTS_DIR, safe_uid, safe_pid)
+    scoped = os.path.join(PROJECTS_DIR, safe_uid, safe_pid)
+    if os.path.isdir(scoped):
+        return scoped
+
+    legacy = os.path.join(PROJECTS_DIR, safe_pid)
+    if os.path.isdir(legacy):
+        return legacy
+
+    return scoped
+
+
+def find_project_dir(project_id: str, uid: str = "default") -> str:
+    """Resolves an existing project directory across user scopes.
+
+    The CLI bridge only knows the project id (it has no auth context), so it must
+    not assume the "default" uid. Existing directories win; otherwise the default
+    uid path is returned so callers keep their previous behaviour.
+    """
+    primary = get_project_dir(project_id, uid)
+    if os.path.isdir(primary):
+        return primary
+
+    safe_pid = _safe_segment(project_id, "project")
+    # Legacy layout: projects/<projectId>/ created before uid scoping.
+    legacy = os.path.join(PROJECTS_DIR, safe_pid)
+    if os.path.isdir(legacy):
+        return legacy
+
+    try:
+        for entry in sorted(os.listdir(PROJECTS_DIR)):
+            candidate = os.path.join(PROJECTS_DIR, entry, safe_pid)
+            if os.path.isdir(candidate):
+                return candidate
+    except OSError:
+        pass
+    return primary
 
 def probe_media_file(filepath: str) -> Dict[str, Any]:
     """
@@ -345,35 +399,60 @@ Run `npx hyperframes check` to verify your changes.
             f.write(agent_guide)
 
 def list_projects(uid: str = "default") -> List[Dict[str, Any]]:
-    """Scans projects/<uid>/ folder and returns metadata for each project found."""
+    """Scans the projects root and returns metadata for each project found.
+
+    Both layouts are visible in local/desktop mode:
+      * projects/<uid>/<project>/   (current)
+      * projects/<project>/         (legacy flat workspaces such as showcase-production)
+
+    Legacy folders are only listed for the default/local user so cloud users
+    never see another tenant's pre-scoping directories.
+    """
     ensure_projects_root()
-    projects = []
-    user_dir = os.path.join(PROJECTS_DIR, _safe_segment(uid, "default"))
+    projects: List[Dict[str, Any]] = []
+    seen: set[str] = set()
 
-    if not os.path.exists(user_dir):
-        return []
-
-    for name in sorted(os.listdir(user_dir)):
-        proj_path = os.path.join(user_dir, name)
-        if not os.path.isdir(proj_path):
-            continue
-
+    def add_project(proj_path: str) -> None:
+        name = os.path.basename(proj_path)
+        if not name or name in seen or not os.path.isdir(proj_path):
+            return
+        seen.add(name)
         meta_file = os.path.join(proj_path, "meta.json")
         if os.path.exists(meta_file):
             try:
                 with open(meta_file, "r", encoding="utf-8") as f:
                     meta = json.load(f)
+                    meta.setdefault("id", name)
                     projects.append(meta)
+                return
             except Exception as e:
                 logger.warning(f"Error reading meta.json for {name}: {e}")
-        else:
-            projects.append({
-                "id": name,
-                "title": name.replace("_", " ").title(),
-                "target_duration": 12.0,
-                "aspect_ratio": "16:9",
-                "created_at": int(os.path.getctime(proj_path) * 1000)
-            })
+        projects.append({
+            "id": name,
+            "title": name.replace("_", " ").replace("-", " ").title(),
+            "target_duration": 12.0,
+            "aspect_ratio": "16:9",
+            "created_at": int(os.path.getctime(proj_path) * 1000)
+        })
+
+    user_dir = os.path.join(PROJECTS_DIR, _safe_segment(uid, "default"))
+    if os.path.exists(user_dir):
+        for name in sorted(os.listdir(user_dir)):
+            add_project(os.path.join(user_dir, name))
+
+    if _safe_segment(uid, "default") == "default":
+        try:
+            for name in sorted(os.listdir(PROJECTS_DIR)):
+                legacy_path = os.path.join(PROJECTS_DIR, name)
+                if name.startswith(".") or name == "default" or not os.path.isdir(legacy_path):
+                    continue
+                # Only treat a top-level folder as a project when it looks like one.
+                if os.path.exists(os.path.join(legacy_path, "meta.json")) or os.path.exists(
+                    os.path.join(legacy_path, "index.html")
+                ):
+                    add_project(legacy_path)
+        except OSError:
+            pass
 
     return projects
 
@@ -610,6 +689,147 @@ def create_project(
 
     return meta
 
+
+def _write_if_missing(path: str, content: str) -> None:
+    if os.path.exists(path):
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(content)
+
+
+def _scaffold_missing_workspace_files(proj_dir: str, project_id: str, uid: str) -> None:
+    """Fills in the HyperFrames control documents without touching existing files."""
+    from backend.hyperframes.composition import build_hyperframes_html
+
+    title = project_id.replace("_", " ").replace("-", " ").title()
+    meta_path = os.path.join(proj_dir, "meta.json")
+    meta: Dict[str, Any] = {}
+    if os.path.exists(meta_path):
+        try:
+            with open(meta_path, "r", encoding="utf-8") as handle:
+                meta = json.load(handle)
+            title = meta.get("title") or title
+        except Exception:
+            meta = {}
+
+    duration = float(meta.get("duration") or meta.get("target_duration") or 12.0)
+    width = int(meta.get("width") or 1920)
+    height = int(meta.get("height") or 1080)
+    aspect_ratio = meta.get("aspect_ratio") or ("16:9" if width >= height else "9:16")
+
+    if not meta:
+        meta = {
+            "id": project_id,
+            "title": title,
+            "category": "Standard Video",
+            "target_duration": duration,
+            "duration": duration,
+            "aspect_ratio": aspect_ratio,
+            "width": width,
+            "height": height,
+            "fps": 30,
+            "mood": "dynamic",
+            "created_at": int(time.time() * 1000),
+            "status": "ready",
+        }
+        with open(meta_path, "w", encoding="utf-8") as handle:
+            json.dump(meta, handle, indent=2)
+
+    os.makedirs(os.path.join(proj_dir, "assets"), exist_ok=True)
+
+    _write_if_missing(
+        os.path.join(proj_dir, "STORYBOARD.md"),
+        f"""# Storyboard: {title}
+**Target Duration:** {duration:.1f}s | **Aspect Ratio:** {aspect_ratio} ({width}x{height}) | **FPS:** 30
+
+## Scene Beats & Timeline
+
+### Beat 1: Hook (0.00s - 3.00s)
+- **Role:** High-energy opening beat.
+- **Visual:** Kinetic title over the first footage clip.
+
+### Beat 2: Core Concept (3.00s - 6.00s)
+- **Role:** Explain the idea with supporting footage.
+
+### Beat 3: Call to Action (6.00s - {duration:.2f}s)
+- **Role:** Close with the brand action.
+""",
+    )
+    _write_if_missing(
+        os.path.join(proj_dir, "frame.md"),
+        f"""# Design System & Motion Tokens: {title}
+
+## Visual Identity
+- **Primary Color:** #F59E0B
+- **Secondary Color:** #10B981
+- **Background:** #0A0A0C
+- **Text Primary:** #F4F4F6
+
+## Typography
+- **Headlines:** 'Inter', -apple-system, sans-serif (800)
+- **Data & Timecode:** 'IBM Plex Mono', monospace
+
+## Motion Rules
+- Cuts are frame-accurate through `data-start` / `data-duration`.
+- Root timeline stays paused on frame 0 in `window.__timelines["main"]`.
+""",
+    )
+    _write_if_missing(
+        os.path.join(proj_dir, "SCRIPT.md"),
+        f"""# Script & Dialogue: {title}
+
+[00:00 - 00:03] [VOICE]: Open with the hook.
+[00:03 - 00:06] [VOICE]: Explain the core idea.
+[00:06 - {duration:.2f}] [VOICE]: Close with the call to action.
+""",
+    )
+    _write_if_missing(
+        os.path.join(proj_dir, "HANDOFF.md"),
+        f"""# Agent Handoff Log: {title}
+**Status:** Workspace auto-repaired
+**Timestamp:** {time.strftime('%Y-%m-%d %H:%M:%S')}
+
+## Last Actions
+1. Verified the project workspace on disk.
+2. Restored missing HyperFrames control documents.
+""",
+    )
+
+    index_path = os.path.join(proj_dir, "index.html")
+    if not os.path.exists(index_path):
+        html = build_hyperframes_html(
+            project_id=project_id,
+            project_title=title,
+            total_duration=duration,
+            decisions=[],
+        )
+        with open(index_path, "w", encoding="utf-8") as handle:
+            handle.write(html)
+
+    if not os.path.exists(os.path.join(proj_dir, "HYPERFRAMES_RULES.md")):
+        provision_hyperframes_skills(proj_dir)
+    generate_project_manifest(project_id, uid=uid)
+
+
+def ensure_project_workspace(project_id: str, uid: str = "default") -> str:
+    """Returns a usable project directory, scaffolding a brand-new one when needed.
+
+    The CLI bridge, autonomous plans, and shell commands all resolve their cwd
+    through this helper so a persisted/legacy project id never fails with
+    `Project directory not found`.
+    """
+    proj_dir = find_project_dir(project_id, uid)
+    if os.path.isdir(proj_dir):
+        _scaffold_missing_workspace_files(proj_dir, project_id, uid)
+        return proj_dir
+
+    safe_pid = _safe_segment(project_id, "project")
+    title = safe_pid.replace("_", " ").replace("-", " ").title() or "Untitled Production"
+    create_project(project_id=safe_pid, title=title, uid=uid)
+    return get_project_dir(safe_pid, uid=uid)
+
+
 def read_file(project_id: str, filename: str, uid: str = "default") -> Optional[str]:
     """Reads a text file from a project directory safely."""
     proj_dir = get_project_dir(project_id, uid=uid)
@@ -625,10 +845,26 @@ def read_file(project_id: str, filename: str, uid: str = "default") -> Optional[
         return None
 
 def write_file(project_id: str, filename: str, content: str, uid: str = "default") -> bool:
-    """Writes a text file to the project directory."""
+    """Writes a text file to the project directory.
+
+    `index.html` passes through StaticGuard first: saving a file that already
+    violates HyperFrames' static contract would break the renderer and can only
+    be fixed by re-editing, so the write is rejected with a logged reason.
+    """
     proj_dir = get_project_dir(project_id, uid=uid)
     os.makedirs(proj_dir, exist_ok=True)
     safe_name = os.path.basename(filename)
+    if safe_name == "index.html":
+        from backend.hyperframes.linter import static_guard_html
+
+        guard = static_guard_html(content)
+        if not guard["ok"]:
+            logger.error(
+                "StaticGuard rejected index.html for %s: %s",
+                project_id,
+                "; ".join(issue["message"] for issue in guard["errors"]),
+            )
+            return False
     target = os.path.join(proj_dir, safe_name)
     try:
         with open(target, "w", encoding="utf-8") as f:

@@ -9,10 +9,10 @@ import json
 import logging
 from typing import Dict, Any, List, Optional
 from backend.hyperframes.registry import get_registry_blocks, get_block_by_id
+from backend.projects.manager import get_project_dir
+from backend.hyperframes.linter import static_guard_html
 
 logger = logging.getLogger("hyperframes.composition")
-
-PROJECTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "projects"))
 
 def render_block_template(template_str: str, **kwargs) -> str:
     """Safe template renderer that replaces {key} without breaking JS object syntax."""
@@ -126,10 +126,11 @@ def build_hyperframes_html(
         accumulated_time += clip_duration
 
     # Audio Track (Track 3)
-    if os.path.exists(os.path.join(PROJECTS_DIR, project_id, "assets", "audio_bed.mp3")):
+    if os.path.exists(os.path.join(get_project_dir(project_id), "assets", "audio_bed.mp3")):
         clips_html.append(f"""      <!-- Track 3: Master Audio Track -->
       <audio
         id="master-audio-bed"
+        class="clip"
         src="assets/audio_bed.mp3"
         data-start="0.00"
         data-duration="{total_duration:.2f}"
@@ -319,6 +320,13 @@ def build_hyperframes_html(
     </script>
   </body>
 </html>"""
+    guard = static_guard_html(html_content)
+    if not guard["ok"]:
+        raise ValueError(
+            "Generated composition violates the HyperFrames static contract: "
+            + "; ".join(issue["message"] for issue in guard["errors"])
+        )
+
     return html_content
 
 def get_project_composition(project_id: str) -> Dict[str, Any]:
@@ -328,7 +336,7 @@ def get_project_composition(project_id: str) -> Dict[str, Any]:
     If the project files exist on disk, returns their exact contents.
     Otherwise, builds a standard starting composition and saves it to disk.
     """
-    proj_dir = os.path.join(PROJECTS_DIR, project_id)
+    proj_dir = get_project_dir(project_id)
     index_html_path = os.path.join(proj_dir, "index.html")
     meta_json_path = os.path.join(proj_dir, "meta.json")
 

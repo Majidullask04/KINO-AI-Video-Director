@@ -5,6 +5,10 @@
   "scripts": {
     "desktop:install": "npm --prefix desktop install",
     "desktop:dev": "npm --prefix desktop run dev",
-    "desktop:build:mac": "NEXT_EXPORT=1 npm --prefix frontend run build && npm --prefix desktop run build:mac"
+    "build:frontend": "node scripts/build-frontend.mjs",
+    "bundle:backend": "node scripts/bundle-backend.mjs",
+    "fetch:ffmpeg": "node scripts/fetch-ffmpeg.mjs",
+    "desktop:build:mac": "node scripts/build-frontend.mjs && node scripts/bundle-backend.mjs && npm --prefix desktop run build:mac",
+    "desktop:build:win": "node scripts/build-frontend.mjs && node scripts/bundle-backend.mjs && npm --prefix desktop run build:win"
   }
 }

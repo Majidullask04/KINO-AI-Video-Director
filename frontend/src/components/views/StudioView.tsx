@@ -146,6 +146,8 @@ interface StudioViewProps {
   uploadStatusText: string;
   isSubmittingFeedback: boolean;
   isLoadingProject?: boolean;
+  /** Bumped when the CLI bridge reports `workspace_updated` so the timeline reloads from disk. */
+  workspaceRevision?: number;
   onSelectDecision: (d: CutDecision) => void;
   onSendRevision: (prompt: string) => Promise<void>;
   onRefreshGraph: () => void;
@@ -182,6 +184,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   uploadStatusText,
   isSubmittingFeedback,
   isLoadingProject = false,
+  workspaceRevision = 0,
   onSelectDecision,
   onSendRevision,
   onRefreshGraph,
@@ -302,6 +305,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const fileUploadInputRef = useRef<HTMLInputElement | null>(null);
   const stageViewportRef = useRef<HTMLDivElement | null>(null);
   const stageFullscreenRef = useRef<HTMLDivElement | null>(null);
+  // True for one store update after loading a timeline from backend/disk, so
+  // the persist effect does not immediately overwrite a CLI-authored index.html.
+  const skipPersistOnceRef = useRef<boolean>(false);
 
   // Unified Store Actions (Zustand)
   const storeSetTimeline = useStudioStore((s) => s.setTimeline);
@@ -398,7 +404,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   useEffect(() => {
     if (activeProject) {
       setTitleInput(activeProject.title);
-      loadProjectTimeline(activeProject.id);
+      loadProjectTimeline(activeProject.id, workspaceRevision > 0);
       loadAssetsList();
       loadStoryboardFile();
       fetchChatMessagesRemote(activeProject.id).then((msgs) => {
@@ -413,16 +419,20 @@ export const StudioView: React.FC<StudioViewProps> = ({
         }
       });
     }
-  }, [activeProject?.id]);
+  }, [activeProject?.id, workspaceRevision]);
 
-  const loadProjectTimeline = async (projectId: string) => {
+  const loadProjectTimeline = async (projectId: string, preferDisk = false) => {
     try {
-      const state = await getTimeline(projectId);
+      const state = preferDisk
+        ? await getTimeline(projectId, { preferDisk: true })
+        : await getTimeline(projectId);
       if (state && (!state.clips || state.clips.length === 0)) {
         // First-visit / fresh project: seed the playable starter composition.
         storeSetTimeline(createStarterComposition());
         return;
       }
+      // Keep the CLI-authored index.html intact until the next real edit.
+      skipPersistOnceRef.current = true;
       storeSetTimeline(state);
       if (state.clips && state.clips.length > 0 && !selectedClipId) {
         storeSelectClip(state.clips[0].id);
@@ -481,6 +491,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
   // Persist unified timeline state (IndexedDB + backend mirror fallback)
   useEffect(() => {
     if (timelineState && activeProject) {
+      if (skipPersistOnceRef.current) {
+        // This update came from loading a CLI/authored index.html; do not
+        // rewrite the file until the user actually edits the timeline.
+        skipPersistOnceRef.current = false;
+        return;
+      }
       saveTimeline(activeProject.id, timelineState).catch((e) => {
         console.warn("Unified timeline persist failed:", e);
       });

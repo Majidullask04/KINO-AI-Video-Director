@@ -1,7 +1,7 @@
 "use client";
 
 import { authFetch } from "@/lib/auth-fetch";
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   Terminal,
   Play,
@@ -13,14 +13,30 @@ import {
   X,
 } from "lucide-react";
 import { Project } from "@/types";
-import { API_BASE } from "@/utils/media";
+import { getBackendUrl, getBackendWsUrl, getBackendHostLabel } from "@/utils/media";
 
 interface CliTerminalDrawerProps {
   activeProject: Project | null;
   isOpen: boolean;
   onToggle: () => void;
   onCheckpointCreated?: () => void;
+  /** Called when the backend reports the workspace changed (terminal/agent/plan). */
+  onWorkspaceUpdated?: () => void;
 }
+
+type ConnectionState = "connecting" | "connected" | "reconnecting" | "offline";
+
+interface WsMessage {
+  type: string;
+  text?: string;
+  stage_index?: number;
+  passed?: boolean;
+  commit_hash?: string;
+  exit_code?: number;
+  message?: string;
+}
+
+const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 10000];
 
 interface PlanStage {
   id: string;
@@ -40,6 +56,7 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
   isOpen,
   onToggle,
   onCheckpointCreated,
+  onWorkspaceUpdated,
 }) => {
   const [drawerMode, setDrawerMode] = useState<"plan" | "command">("plan");
   const [selectedPlan, setSelectedPlan] = useState<string>("full_production");
@@ -53,6 +70,7 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
     "Ready for workflows.",
   ]);
   const [isRunning, setIsRunning] = useState<boolean>(false);
+  const [connectionState, setConnectionState] = useState<ConnectionState>("connecting");
   const [activeStageIndex, setActiveStageIndex] = useState<number>(-1);
   const [stages, setStages] = useState<PlanStage[]>([
     { id: "script_storyboard", name: "Narrative", status: "idle" },
@@ -79,78 +97,175 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isOpen, onToggle]);
 
-  // WebSocket connection
+  // WebSocket connection with exponential-backoff reconnect. The desktop shell
+  // restarts the backend independently of the UI, so the drawer must recover
+  // instead of dead-ending on a single "WebSocket disconnected" state.
+  const hasConnectedRef = useRef(false);
+
+  const handleWebSocketMessage = useCallback(
+    (data: WsMessage) => {
+      switch (data.type) {
+        case "stdout":
+          setLogs((prev) => [...prev, data.text ?? ""]);
+          break;
+        case "plan_start":
+          setIsRunning(true);
+          setActiveStageIndex(-1);
+          setStages((prev) => prev.map((s) => ({ ...s, status: "idle" })));
+          break;
+        case "stage_start":
+          setActiveStageIndex(data.stage_index ?? -1);
+          setStages((prev) =>
+            prev.map((s, idx) =>
+              idx === data.stage_index ? { ...s, status: "running" } : s
+            )
+          );
+          break;
+        case "stage_complete":
+          setStages((prev) =>
+            prev.map((s, idx) =>
+              idx === data.stage_index
+                ? { ...s, status: data.passed !== false ? "passed" : "warning" }
+                : s
+            )
+          );
+          break;
+        case "checkpoint_created":
+          setLogs((prev) => [
+            ...prev,
+            `\n[Git checkpoint] Workspace committed: ${data.commit_hash || "HEAD"}`,
+          ]);
+          if (onCheckpointCreated) onCheckpointCreated();
+          break;
+        case "command_complete":
+          setIsRunning(false);
+          setLogs((prev) => [...prev, `[Exit code ${data.exit_code}]`]);
+          break;
+        case "workspace_updated":
+          if (onWorkspaceUpdated) onWorkspaceUpdated();
+          break;
+        case "plan_complete":
+          setIsRunning(false);
+          setActiveStageIndex(-1);
+          setLogs((prev) => [...prev, "\n[Plan complete] Autonomous execution finished."]);
+          break;
+        case "cancelled":
+          setIsRunning(false);
+          setLogs((prev) => [...prev, "\n[Cancelled] Process stopped by user."]);
+          break;
+        case "error":
+          setLogs((prev) => [...prev, `\n[Error] ${data.message}`]);
+          setIsRunning(false);
+          break;
+      }
+    },
+    [onCheckpointCreated, onWorkspaceUpdated]
+  );
+
   useEffect(() => {
-    if (!activeProject) return;
+    if (!activeProject?.id) {
+      return;
+    }
 
-    const wsUrl = API_BASE.replace(/^http/, "ws") + `/api/cli/ws/${activeProject.id}`;
-    let ws: WebSocket;
-    try {
-      ws = new WebSocket(wsUrl);
-      wsRef.current = ws;
+    let disposed = false;
+    let attempt = 0;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let socket: WebSocket | null = null;
+    hasConnectedRef.current = false;
 
-      ws.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          handleWebSocketMessage(data);
-        } catch {
-          setLogs((prev) => [...prev, event.data]);
+    const scheduleReconnect = () => {
+      if (disposed) return;
+      const delay = RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)];
+      attempt += 1;
+      setConnectionState("reconnecting");
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      reconnectTimer = setTimeout(connect, delay);
+    };
+
+    const connect = () => {
+      if (disposed) return;
+      setConnectionState(attempt === 0 ? "connecting" : "reconnecting");
+      const wsUrl = `${getBackendWsUrl()}/api/cli/ws/${activeProject.id}`;
+      try {
+        socket = new WebSocket(wsUrl);
+      } catch (e) {
+        console.warn("WebSocket connection error:", e);
+        scheduleReconnect();
+        return;
+      }
+      wsRef.current = socket;
+
+      socket.onopen = () => {
+        if (disposed) return;
+        attempt = 0;
+        setConnectionState("connected");
+        if (!hasConnectedRef.current) {
+          hasConnectedRef.current = true;
+          setLogs((prev) => [...prev, "CLI bridge connected."]);
         }
       };
 
-      ws.onclose = () => {
-        logger("WebSocket disconnected");
+      socket.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data) as WsMessage;
+          handleWebSocketMessage(data);
+        } catch {
+          setLogs((prev) => [...prev, String(event.data)]);
+        }
       };
-    } catch (e) {
-      console.warn("WebSocket connection error:", e);
-    }
+
+      socket.onerror = () => {
+        // `onclose` always follows and owns reconnection scheduling.
+        try {
+          socket?.close();
+        } catch {
+          /* noop */
+        }
+      };
+
+      socket.onclose = () => {
+        if (wsRef.current === socket) wsRef.current = null;
+        if (disposed) return;
+        scheduleReconnect();
+      };
+    };
+
+    connect();
 
     return () => {
-      if (wsRef.current) wsRef.current.close();
+      disposed = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (wsRef.current === socket) wsRef.current = null;
+      try {
+        socket?.close();
+      } catch {
+        /* noop */
+      }
     };
-  }, [activeProject?.id]);
+  }, [activeProject?.id, handleWebSocketMessage]);
 
-  const logger = (msg: string) => {
-    setLogs((prev) => [...prev, `[System] ${msg}`]);
-  };
-
-  const handleWebSocketMessage = (data: any) => {
-    switch (data.type) {
-      case "stdout":
-        setLogs((prev) => [...prev, data.text]);
-        break;
-      case "stage_start":
-        setActiveStageIndex(data.stage_index);
-        setStages((prev) =>
-          prev.map((s, idx) => (idx === data.stage_index ? { ...s, status: "running" } : s))
-        );
-        break;
-      case "stage_complete":
-        setStages((prev) =>
-          prev.map((s, idx) =>
-            idx === data.stage_index ? { ...s, status: data.passed !== false ? "passed" : "warning" } : s
-          )
-        );
-        break;
-      case "checkpoint_created":
-        setLogs((prev) => [...prev, `\n[Git checkpoint] Workspace committed: ${data.commit_hash || "HEAD"}`]);
-        if (onCheckpointCreated) onCheckpointCreated();
-        break;
-      case "plan_complete":
-        setIsRunning(false);
-        setActiveStageIndex(-1);
-        setLogs((prev) => [...prev, "\n[Plan complete] Autonomous execution finished."]);
-        break;
-      case "cancelled":
-        setIsRunning(false);
-        setLogs((prev) => [...prev, "\n[Cancelled] Process stopped by user."]);
-        break;
-      case "error":
-        setLogs((prev) => [...prev, `\n[Error] ${data.message}`]);
-        setIsRunning(false);
-        break;
-    }
-  };
+  const effectiveConnection: ConnectionState = activeProject ? connectionState : "offline";
+  const statusLabel = isRunning
+    ? "Running"
+    : effectiveConnection === "connected"
+      ? "Connected"
+      : effectiveConnection === "offline"
+        ? "Offline"
+        : "Reconnecting…";
+  const statusDotClass = isRunning
+    ? "is-live"
+    : effectiveConnection === "connected"
+      ? "is-live"
+      : effectiveConnection === "offline"
+        ? "is-error"
+        : "is-warn";
+  const statusTextClass = isRunning
+    ? "text-accent"
+    : effectiveConnection === "connected"
+      ? "text-success"
+      : effectiveConnection === "offline"
+        ? "text-error"
+        : "text-warning";
 
   const runPlan = () => {
     if (!activeProject) return;
@@ -173,7 +288,11 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
         })
       );
     } else {
-      authFetch(`${API_BASE}/api/cli/agent/plan`, {
+      setLogs((prev) => [
+        ...prev,
+        "[Fallback] CLI WebSocket is reconnecting; sending this directive as a single agent request over HTTP…",
+      ]);
+      authFetch(`${getBackendUrl()}/api/cli/agent/plan`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -185,6 +304,7 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
         .then((r) => r.json())
         .then((d) => {
           setLogs((prev) => [...prev, d.stdout || d.stderr || "Executed"]);
+          if (d.workspace_updated && onWorkspaceUpdated) onWorkspaceUpdated();
           setIsRunning(false);
         })
         .catch((e) => {
@@ -199,7 +319,7 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
       wsRef.current.send(JSON.stringify({ action: "kill" }));
     }
     if (activeProject) {
-      authFetch(`${API_BASE}/api/cli/kill`, {
+      authFetch(`${getBackendUrl()}/api/cli/kill`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ project_id: activeProject.id }),
@@ -220,9 +340,9 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
           command: commandInput,
         })
       );
-      setIsRunning(false);
+      // Stay in the "Running" state until `command_complete` arrives.
     } else {
-      authFetch(`${API_BASE}/api/cli/execute`, {
+      authFetch(`${getBackendUrl()}/api/cli/execute`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -235,6 +355,7 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
           if (data.stdout) setLogs((prev) => [...prev, data.stdout]);
           if (data.stderr) setLogs((prev) => [...prev, `[stderr] ${data.stderr}`]);
           setLogs((prev) => [...prev, `[Exit code ${data.exit_code}]`]);
+          if (data.workspace_updated && onWorkspaceUpdated) onWorkspaceUpdated();
         })
         .finally(() => setIsRunning(false));
     }
@@ -260,9 +381,9 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
           <div className="flex min-w-0 items-center gap-2">
             <Terminal size={15} className="text-accent" />
             <span className="truncate text-[12.5px] font-semibold text-ink">Host CLI</span>
-            <span className={`ui-status h-5 ${isRunning ? "text-accent" : ""}`}>
-              <span className={`ui-status-dot ${isRunning ? "is-live" : ""}`} />
-              {isRunning ? "Running" : "Idle"}
+            <span className={`ui-status h-5 ${statusTextClass}`}>
+              <span className={`ui-status-dot ${statusDotClass}`} />
+              {statusLabel}
             </span>
           </div>
           <button onClick={onToggle} className="ui-icon-btn h-7 w-7" aria-label="Close host CLI">
@@ -448,7 +569,7 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
           <span className="font-mono truncate">
             {activeProject ? activeProject.title : "No production open"}
           </span>
-          <span className="font-mono">127.0.0.1:8000</span>
+          <span className="font-mono">{getBackendHostLabel()}</span>
         </div>
       </div>
     </div>

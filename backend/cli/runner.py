@@ -8,15 +8,20 @@ import os
 import sys
 import time
 import shutil
-import subprocess
+import signal
 import asyncio
 import logging
+import subprocess
 from typing import Dict, Any, List, Optional, AsyncGenerator
+
+from backend.paths import get_bin_dir, get_projects_dir
 
 logger = logging.getLogger("kino.cli")
 
-BIN_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "bin"))
-PROJECTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "projects"))
+# Honors KINO_BIN_DIR / KINO_PROJECTS_DIR set by the Electron shell so packaged
+# builds use bundled sidecars and a writable user-data projects root.
+BIN_DIR = get_bin_dir()
+PROJECTS_DIR = get_projects_dir()
 
 def _probe_ffmpeg_major(ffmpeg_bin: str) -> int:
     """Returns FFmpeg major version (e.g. 9 for 9.1), or 0 if unparseable."""
@@ -45,7 +50,23 @@ def get_augmented_env() -> Dict[str, str]:
         "/opt/homebrew/bin",
         "/usr/local/bin",
         os.path.expanduser("~/.local/bin"),
+        os.path.expanduser("~/.npm-global/bin"),
+        os.path.expanduser("~/.bun/bin"),
+        os.path.expanduser("~/.deno/bin"),
     ]
+    if os.name == "nt":
+        app_data = os.environ.get("APPDATA") or ""
+        local_app_data = os.environ.get("LOCALAPPDATA") or ""
+        candidates.extend([
+            os.path.join(app_data, "npm"),
+            os.path.join(local_app_data, "Programs", "nodejs"),
+        ])
+        # `PATH` is semicolon-delimited on Windows.
+        candidates = [c for c in candidates if c]
+        path_sep = ";"
+    else:
+        path_sep = ":"
+
     sys_ffmpeg = shutil.which("ffmpeg")
     if sys_ffmpeg:
         sys_dir = os.path.dirname(os.path.abspath(sys_ffmpeg))
@@ -72,13 +93,11 @@ def get_augmented_env() -> Dict[str, str]:
     # Deduplicate while preserving order
     seen = set()
     final_paths = [p for p in ordered if p and not (p in seen or seen.add(p))]
-    env["PATH"] = ":".join(final_paths)
+    env["PATH"] = path_sep.join(final_paths)
     return env
 
 # Prerequisites probing spawns 4 subprocesses (including `npx`, which costs seconds).
 # The result is stable enough to cache briefly so /api/health stays instant.
-    _prereq_cache = None
-    _prereq_cache_at = 0.0
 
 
 def get_preferred_ffmpeg_path() -> str:
@@ -271,26 +290,249 @@ def run_command_sync(args: List[str], cwd: Optional[str] = None, timeout: int = 
             "success": False
         }
 
-async def run_command_stream(args: List[str], cwd: Optional[str] = None) -> AsyncGenerator[str, None]:
-    """Runs a host command asynchronously and yields output lines in real time."""
-    env = get_augmented_env()
-    proc = await asyncio.create_subprocess_exec(
-        *args,
-        cwd=cwd or PROJECTS_DIR,
-        env=env,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.STDOUT
-    )
+# ----------------------------------------------------------------------
+# Async streaming execution & per-project process registry
+# ----------------------------------------------------------------------
 
-    if proc.stdout:
+# project_id -> live subprocess. The terminal/plan bridges register here so a
+# single "Abort" click (or a closed WebSocket) terminates the whole tree.
+ACTIVE_PROCESSES: Dict[str, asyncio.subprocess.Process] = {}
+
+
+def _subprocess_group_kwargs() -> Dict[str, Any]:
+    """Start each command in its own process group for clean tree termination."""
+    if os.name == "nt":
+        return {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+    return {"start_new_session": True}
+
+
+def register_process(project_id: Optional[str], proc: asyncio.subprocess.Process) -> None:
+    if project_id:
+        ACTIVE_PROCESSES[project_id] = proc
+
+
+def pop_process(project_id: Optional[str], proc: Optional[asyncio.subprocess.Process] = None) -> None:
+    if not project_id:
+        return
+    current = ACTIVE_PROCESSES.get(project_id)
+    if proc is None or current is proc:
+        ACTIVE_PROCESSES.pop(project_id, None)
+
+
+def _terminate_process_tree(proc: asyncio.subprocess.Process) -> None:
+    """Terminates a subprocess and all of its children (POSIX + Windows)."""
+    if proc.returncode is not None:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/pid", str(proc.pid), "/T", "/F"],
+                capture_output=True,
+                timeout=5,
+            )
+            return
+        os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    except Exception as exc:
+        logger.warning("Graceful process termination failed: %s", exc)
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def kill_project_process(project_id: str) -> bool:
+    """Kills the active command/plan for a project. Returns True when one was running."""
+    proc = ACTIVE_PROCESSES.get(project_id)
+    if not proc:
+        return False
+    try:
+        _terminate_process_tree(proc)
+        return True
+    finally:
+        ACTIVE_PROCESSES.pop(project_id, None)
+
+
+async def stream_command(
+    args: List[str],
+    cwd: Optional[str] = None,
+    timeout: int = 180,
+    project_id: Optional[str] = None,
+) -> AsyncGenerator[Dict[str, Any], None]:
+    """Runs a host command asynchronously and streams stdout/stderr line by line.
+
+    The FastAPI event loop is never blocked (unlike the old
+    `run_command_sync(cmd.split(" "))` call in the terminal WebSocket), quoted
+    arguments survive, and the process is registered per project so it can be
+    cancelled from the UI.
+    """
+    env = get_augmented_env()
+    workdir = cwd or PROJECTS_DIR
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *args,
+            cwd=workdir,
+            env=env,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            **_subprocess_group_kwargs(),
+        )
+    except FileNotFoundError:
+        yield {"type": "stdout", "stream": "stderr", "text": f"[error] command not found: {args[0]}\n", "raw": f"command not found: {args[0]}"}
+        yield {"type": "exit", "exit_code": 127, "command": " ".join(args)}
+        return
+    except Exception as exc:
+        yield {"type": "stdout", "stream": "stderr", "text": f"[error] {exc}\n", "raw": str(exc)}
+        yield {"type": "exit", "exit_code": -1, "command": " ".join(args)}
+        return
+
+    register_process(project_id, proc)
+    queue: asyncio.Queue = asyncio.Queue()
+    finished_streams = {"stdout": False, "stderr": False}
+
+    async def pump(stream, name: str) -> None:
+        if stream is None:
+            finished_streams[name] = True
+            await queue.put((name, None))
+            return
         while True:
-            line = await proc.stdout.readline()
+            line = await stream.readline()
             if not line:
                 break
-            yield line.decode("utf-8", errors="replace")
+            await queue.put((name, line.decode("utf-8", errors="replace")))
+        finished_streams[name] = True
+        await queue.put((name, None))
 
-    await proc.wait()
-    yield f"\n[Process completed with exit code {proc.returncode}]\n"
+    pumps = [
+        asyncio.create_task(pump(proc.stdout, "stdout")),
+        asyncio.create_task(pump(proc.stderr, "stderr")),
+    ]
+
+    timed_out = False
+    deadline = time.monotonic() + max(1, timeout)
+    try:
+        while not (finished_streams["stdout"] and finished_streams["stderr"]):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                _terminate_process_tree(proc)
+                break
+            try:
+                name, text = await asyncio.wait_for(queue.get(), timeout=remaining)
+            except asyncio.TimeoutError:
+                timed_out = True
+                _terminate_process_tree(proc)
+                break
+            if text is None:
+                continue
+            display = text if name == "stdout" else f"[stderr] {text}"
+            yield {"type": "stdout", "stream": name, "text": display, "raw": text}
+
+        try:
+            await asyncio.wait_for(proc.wait(), timeout=5 if timed_out else timeout)
+        except asyncio.TimeoutError:
+            _terminate_process_tree(proc)
+            await proc.wait()
+
+        exit_code = proc.returncode if proc.returncode is not None else -1
+        if timed_out:
+            message = f"[timeout] Command exceeded {timeout}s and was stopped.\n"
+            yield {"type": "stdout", "stream": "stderr", "text": message, "raw": message}
+            exit_code = -1
+        yield {"type": "exit", "exit_code": exit_code, "command": " ".join(args)}
+    finally:
+        for task in pumps:
+            if not task.done():
+                task.cancel()
+        pop_process(project_id, proc)
+        if proc.returncode is None:
+            _terminate_process_tree(proc)
+
+
+async def run_command_async(
+    args: List[str],
+    cwd: Optional[str] = None,
+    timeout: int = 180,
+    project_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Collects `stream_command` output for request/response endpoints."""
+    stdout_parts: List[str] = []
+    stderr_parts: List[str] = []
+    exit_code = -1
+    async for event in stream_command(args, cwd=cwd, timeout=timeout, project_id=project_id):
+        if event.get("type") == "exit":
+            exit_code = int(event.get("exit_code", -1))
+            continue
+        raw = event.get("raw") or event.get("text") or ""
+        if event.get("stream") == "stderr":
+            stderr_parts.append(raw)
+        else:
+            stdout_parts.append(raw)
+    return {
+        "command": " ".join(args),
+        "exit_code": exit_code,
+        "stdout": "".join(stdout_parts),
+        "stderr": "".join(stderr_parts),
+        "success": exit_code == 0,
+    }
+
+
+# ----------------------------------------------------------------------
+# Local CLI doctor
+# ----------------------------------------------------------------------
+
+DOCTOR_TOOLS = ["node", "npx", "ffmpeg", "ffprobe", "claude", "gemini", "opencode", "codex"]
+
+
+def _version_command(tool: str) -> List[str]:
+    if tool == "ffmpeg" or tool == "ffprobe":
+        return [tool, "-version"]
+    return [tool, "--version"]
+
+
+def resolve_tool_versions() -> Dict[str, Any]:
+    """Resolves exact binary paths + versions for the CLIs the studio invokes."""
+    env = get_augmented_env()
+    search_path = env.get("PATH", "")
+    tools: Dict[str, Any] = {}
+
+    for tool in DOCTOR_TOOLS:
+        resolved = shutil.which(tool, path=search_path)
+        entry: Dict[str, Any] = {"path": resolved, "available": bool(resolved), "version": None}
+        if resolved:
+            try:
+                res = subprocess.run(
+                    _version_command(tool),
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=6,
+                )
+                output = (res.stdout or res.stderr or "").strip()
+                entry["version"] = output.splitlines()[0] if output else None
+            except Exception as exc:
+                entry["version"] = f"error: {exc}"
+        tools[tool] = entry
+
+    # HyperFrames ships as an npx package; report the resolver plus the version
+    # already probed by the prerequisites check (cached, so /doctor stays fast).
+    prereqs = check_system_prerequisites(force=False)
+    tools["hyperframes"] = {
+        "path": tools["npx"]["path"],
+        "available": bool(prereqs.get("hyperframes_available")),
+        "version": prereqs.get("hyperframes_version"),
+        "resolver": "npx hyperframes",
+    }
+
+    return {
+        "ok": all(tools[name]["available"] for name in ("node", "npx", "ffmpeg", "ffprobe")),
+        "platform": sys.platform,
+        "path": search_path,
+        "tools": tools,
+    }
+
 
 # ----------------------------------------------------------------------
 # CLI Agent Configurations
@@ -300,7 +542,9 @@ AGENT_PROFILES = [
         "id": "claude",
         "name": "Claude Code",
         "command": "claude",
-        "args": ["--print"],
+        # `--print` needs the prompt as its value; acceptEdits keeps autonomous
+        # plan stages from stalling on an interactive permission prompt.
+        "args": ["-p", "{prompt}", "--permission-mode", "acceptEdits"],
         "description": "Anthropic Claude Code CLI for terminal-based editing and reasoning",
         "available": shutil.which("claude") is not None
     },
@@ -308,7 +552,7 @@ AGENT_PROFILES = [
         "id": "gemini",
         "name": "Gemini CLI",
         "command": "gemini",
-        "args": [],
+        "args": ["-p", "{prompt}", "--yolo"],
         "description": "Google Gemini CLI for terminal assistance",
         "available": shutil.which("gemini") is not None
     },
@@ -316,7 +560,7 @@ AGENT_PROFILES = [
         "id": "opencode",
         "name": "OpenCode CLI",
         "command": "opencode",
-        "args": [],
+        "args": ["run", "{prompt}"],
         "description": "Open-source terminal coding agent",
         "available": shutil.which("opencode") is not None
     },
@@ -324,7 +568,7 @@ AGENT_PROFILES = [
         "id": "codex",
         "name": "Codex CLI",
         "command": "codex",
-        "args": [],
+        "args": ["exec", "{prompt}"],
         "description": "Terminal code generation engine",
         "available": shutil.which("codex") is not None
     },
@@ -332,11 +576,49 @@ AGENT_PROFILES = [
         "id": "custom",
         "name": "Custom Shell Plan",
         "command": "sh",
-        "args": ["-c"],
+        "args": ["-c", "{prompt}"],
         "description": "User-defined custom terminal commands",
         "available": True
     }
 ]
+
+
+def get_agent_profile(agent_id: str) -> Optional[Dict[str, Any]]:
+    return next((p for p in AGENT_PROFILES if p["id"] == agent_id), None)
+
+
+def build_agent_args(agent_id: str, prompt: str) -> List[str]:
+    """Builds the argv for a coding-agent invocation.
+
+    Each CLI has a different non-interactive contract, so this is the single
+    place that knows them:
+
+        claude -p <prompt> --permission-mode acceptEdits
+        gemini -p <prompt> --yolo
+        opencode run <prompt>
+        codex exec <prompt>
+
+    A one-element argv is passed straight through `create_subprocess_exec`, so
+    prompts with quotes/newlines never need shell escaping.
+    """
+    profile = get_agent_profile(agent_id)
+    if profile:
+        command = profile["command"]
+        if shutil.which(command) is None and agent_id != "custom":
+            raise FileNotFoundError(f"{command} is not installed or not on PATH")
+        args: List[str] = []
+        for arg in profile["args"]:
+            if arg == "{prompt}":
+                args.append(prompt)
+            else:
+                args.append(arg)
+        return [command] + args
+
+    # Unknown agent id: treat it as a custom executable on PATH.
+    if shutil.which(agent_id):
+        return [agent_id, prompt]
+    raise FileNotFoundError(f"Unknown agent '{agent_id}' and no matching executable on PATH")
+
 
 def get_available_agents() -> List[Dict[str, Any]]:
     """Returns the list of agent profiles with local installation status."""

@@ -111,6 +111,8 @@ def fake_firebase(monkeypatch, tmp_path):
     import backend.db.firebase as fb_mod
     import backend.projects.manager as mgr
 
+    # These tests exercise the cloud auth contract explicitly.
+    monkeypatch.setenv("KINO_LOCAL_MODE", "0")
     monkeypatch.setattr(fb_mod, "get_firestore_client", lambda: client)
     monkeypatch.setattr(fb_mod.fb_auth, "verify_id_token", _verify)
     monkeypatch.setattr(fb_mod, "init_firebase", lambda: None)

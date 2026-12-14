@@ -1,7 +1,7 @@
 "use client";
 
 import { authFetch } from "@/lib/auth-fetch";
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useState, useEffect } from "react";
 import dynamic from "next/dynamic";
 import { AlertCircle, CheckCircle2, X } from "lucide-react";
 import { ScreenId } from "@/components/SidebarNav";
@@ -48,6 +48,11 @@ export default function Home() {
   const [graphState, setGraphState] = useState<GraphState | null>(null);
   const [preferences, setPreferences] = useState<CreatorPreference[]>([]);
   const [isTerminalOpen, setIsTerminalOpen] = useState<boolean>(false);
+  // Bumped whenever the Host CLI/agent bridge reports `workspace_updated`.
+  const [workspaceRevision, setWorkspaceRevision] = useState<number>(0);
+  const handleWorkspaceUpdated = useCallback(() => {
+    setWorkspaceRevision((value) => value + 1);
+  }, []);
 
   const [activePreviewUrl, setActivePreviewUrl] = useState<string>("");
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -664,6 +669,7 @@ export default function Home() {
           uploadStatusText={uploadStatusText}
           isSubmittingFeedback={isSubmittingFeedback}
           isLoadingProject={isLoading}
+          workspaceRevision={workspaceRevision}
           onSelectDecision={setSelectedDecision}
           onSendRevision={handleSendRevision}
           onRefreshGraph={() => activeProject && refreshGraphState(activeProject.id)}
@@ -680,6 +686,7 @@ export default function Home() {
         activeProject={activeProject}
         isOpen={isTerminalOpen}
         onToggle={() => setIsTerminalOpen(!isTerminalOpen)}
+        onWorkspaceUpdated={handleWorkspaceUpdated}
       />
 
       {/* Global toast — the upload flows already set this state */}

@@ -10,7 +10,7 @@ import {
   Terminal,
   Circle,
 } from "lucide-react";
-import { API_BASE } from "@/utils/media";
+import { getBackendUrl, getBackendHostLabel } from "@/utils/media";
 import { Modal } from "./ui/Modal";
 
 interface SettingsDoctorModalProps {
@@ -81,11 +81,11 @@ export const SettingsDoctorModal: React.FC<SettingsDoctorModalProps> = ({ isOpen
     try {
       const [data, agentsData] = await Promise.race([
         Promise.all([
-          authFetch(`${API_BASE}/api/cli/prerequisites${force ? "?force=1" : ""}`).then(async (res) => {
+          authFetch(`${getBackendUrl()}/api/cli/prerequisites${force ? "?force=1" : ""}`).then(async (res) => {
             if (!res.ok) throw new Error(`Engine returned ${res.status}`);
             return res.json();
           }),
-          authFetch(`${API_BASE}/api/cli/agents`).then(async (res) => {
+          authFetch(`${getBackendUrl()}/api/cli/agents`).then(async (res) => {
             if (!res.ok) return { agents: [] };
             return res.json();
           }),
@@ -135,7 +135,7 @@ export const SettingsDoctorModal: React.FC<SettingsDoctorModalProps> = ({ isOpen
             <div>
               <p className="text-[12.5px] font-medium text-ink">Local engine unavailable</p>
               <p className="mt-1 text-[11px] leading-5 text-muted">
-                {error} Start the FastAPI worker on port 8000, then retry.
+                {error} Start the local KINO engine ({getBackendHostLabel()}), then retry.
               </p>
             </div>
           </div>
@@ -219,7 +219,7 @@ export const SettingsDoctorModal: React.FC<SettingsDoctorModalProps> = ({ isOpen
           <div className="flex items-center gap-2 rounded-md border border-rule bg-paper px-3 py-2">
             <Terminal size={12} className="text-faint" />
             <span className="font-mono text-[10px] text-muted">
-              Local bridge · 127.0.0.1:8000 · FFmpeg skills
+              Local bridge · {getBackendHostLabel()} · FFmpeg skills
             </span>
           </div>
         </div>

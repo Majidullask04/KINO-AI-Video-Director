@@ -13,6 +13,80 @@ Implements the contract rules of `npx hyperframes check` and `npx hyperframes li
 from typing import Dict, Any, List
 import re
 
+
+COMPOSITION_ID_RE = re.compile(r'data-composition-id=["\']([^"\']*)["\']', re.IGNORECASE)
+VIDEO_TAG_RE = re.compile(r"<video\b[^>]*>", re.IGNORECASE | re.DOTALL)
+SELF_CLOSING_VIDEO_RE = re.compile(r"<video\b[^>]*?/>", re.IGNORECASE | re.DOTALL)
+
+
+def static_guard_html(html_content: str) -> Dict[str, Any]:
+    """Fast, deterministic pre-flight check for the four HyperFrames static failures.
+
+    `npx hyperframes check` reports these as syntax errors before Chrome even
+    renders. Catching them at authoring time keeps broken `index.html` files off
+    disk and out of the render pipeline:
+
+    1. `blob:` media URLs (headless Chrome cannot load them).
+    2. Self-closing `<video />` tags (the browser swallows every later element).
+    3. Duplicate `data-composition-id` values (only the root may carry one).
+    4. `data-has-audio="true"` combined with `muted` on the same element.
+    """
+    errors: List[Dict[str, str]] = []
+    warnings: List[Dict[str, str]] = []
+
+    if "blob:" in html_content:
+        errors.append({
+            "rule": "blob_media_url",
+            "message": "Composition contains a transient blob: URL; use ./assets/<filename> instead.",
+        })
+
+    self_closing = SELF_CLOSING_VIDEO_RE.findall(html_content)
+    if self_closing:
+        errors.append({
+            "rule": "self_closing_media_tag",
+            "message": "Self-closing <video/> tags are invalid; use <video ...></video>.",
+            "detail": f"{len(self_closing)} tag(s)",
+        })
+
+    composition_ids = COMPOSITION_ID_RE.findall(html_content)
+    duplicates = sorted({cid for cid in composition_ids if composition_ids.count(cid) > 1})
+    if duplicates:
+        errors.append({
+            "rule": "duplicate_composition_id",
+            "message": 'Each data-composition-id must be unique; keep it on #root only.',
+            "detail": ", ".join(duplicates),
+        })
+    if not composition_ids:
+        errors.append({
+            "rule": "missing_composition_id",
+            "message": 'The root container must declare data-composition-id="main".',
+        })
+
+    for tag in VIDEO_TAG_RE.findall(html_content):
+        lowered = tag.lower()
+        declares_audio = bool(re.search(r'data-has-audio=["\']true["\']', lowered))
+        is_muted = bool(re.search(r"\smuted(?:[\s=/>]|$)", lowered))
+        if declares_audio and is_muted:
+            errors.append({
+                "rule": "audio_mute_conflict",
+                "message": 'A <video> declares data-has-audio="true" but also has muted.',
+                "detail": (re.search(r'id=["\']([^"\']+)["\']', tag, re.IGNORECASE) or [None, "video"])[1],
+            })
+
+    if 'id="root"' not in html_content and "id='root'" not in html_content:
+        errors.append({
+            "rule": "missing_root",
+            "message": 'The composition root must be <div id="root">.',
+        })
+
+    return {
+        "ok": not errors,
+        "errors": errors,
+        "warnings": warnings,
+        "summary": "StaticGuard passed." if not errors else f"StaticGuard found {len(errors)} contract error(s).",
+    }
+
+
 def lint_composition_contract(html_content: str, total_duration: float) -> Dict[str, Any]:
     """
     Analyzes HyperFrames HTML composition string and returns a detailed contract audit.
@@ -20,6 +94,19 @@ def lint_composition_contract(html_content: str, total_duration: float) -> Dict[
     checks: List[Dict[str, Any]] = []
     errors_count = 0
     warnings_count = 0
+
+    # Rule 0: StaticGuard — failures that make `hyperframes check` reject the file outright.
+    guard = static_guard_html(html_content)
+    for issue in guard["errors"]:
+        checks.append({
+            "id": f"RULE_STATIC_GUARD_{issue['rule'].upper()}",
+            "name": "StaticGuard Contract",
+            "description": issue["message"],
+            "details": issue.get("detail"),
+            "status": "failed",
+            "fix": issue["message"],
+        })
+        errors_count += 1
 
     # Rule 1: Root composition container check
     has_root = 'id="root"' in html_content and 'data-composition-id=' in html_content

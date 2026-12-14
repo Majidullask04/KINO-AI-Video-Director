@@ -2,7 +2,7 @@
 
 import { authFetch } from "@/lib/auth-fetch";
 import { TimelineProjectState, TimelineClip } from "@/types";
-import { API_BASE } from "@/utils/media";
+import { API_BASE, getBackendUrl } from "@/utils/media";
 import { checkBackendAvailability } from "./storage-adapter";
 import {
   fetchSkillToolsContext,
@@ -218,7 +218,7 @@ export async function testApiKey(
     const online = await checkBackendAvailability(true);
     return online
       ? { ok: true, message: "Connected to local FastAPI + CLI agent bridge!" }
-      : { ok: false, message: "Local FastAPI backend (http://127.0.0.1:8000) is not running." };
+      : { ok: false, message: `Local FastAPI backend (${getBackendUrl()}) is not running.` };
   }
 
   const key = settings.apiKey.trim();

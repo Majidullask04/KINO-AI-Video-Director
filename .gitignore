@@ -53,3 +53,11 @@ projects/*
 bin/*
 !bin/.gitkeep
 
+# Local-first desktop persistence (Firebase fallback store)
+/kino-local-state.json
+
+# PyInstaller backend bundling (scripts/bundle-backend.mjs)
+backend/.pyinstaller/
+desktop/resources/backend-bin/*
+!desktop/resources/backend-bin/.gitkeep
+!desktop/resources/backend-bin/README.md

@@ -48,6 +48,9 @@ export function parseHtmlToTimeline(
     const duration = durMatch ? parseFloat(durMatch[1]) : 3.0;
     const trackIndex = trackMatch ? parseInt(trackMatch[1], 10) : tagName === "audio" ? 3 : 1;
     const sourceUrl = srcMatch ? srcMatch[1] : undefined;
+    const sourceAsset = sourceUrl
+      ? decodeURIComponent(sourceUrl.split("/").filter(Boolean).pop() || "")
+      : undefined;
 
     if (start + duration > maxTime) {
       maxTime = start + duration;
@@ -74,6 +77,7 @@ export function parseHtmlToTimeline(
       duration,
       trackIndex,
       sourceUrl,
+      sourceAsset: sourceAsset || undefined,
       text: text || undefined,
       transform: { x: 0, y: 0, width: 100, height: 100, scale: 1, rotation: 0, opacity: 1 },
       order: order++,

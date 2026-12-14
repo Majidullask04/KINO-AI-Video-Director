@@ -85,9 +85,9 @@ KINO includes a built-in **Host CLI Drawer** that spawns your terminal agent dir
 ```bash
 cd KINO-AI-Video-Director
 source backend/venv/bin/activate
-uvicorn backend.main:app --port 8000 --reload
+uvicorn backend.main:app --port 8001 --reload
 ```
-The backend will boot at `http://localhost:8000` and automatically verify host prerequisites and scaffold the workspace root.
+The backend will boot at `http://127.0.0.1:8001` and automatically verify host prerequisites and scaffold the workspace root. Set `KINO_PROJECTS_DIR=/path/to/projects` to keep project data outside the repo.
 
 ### 3. Start Frontend Studio
 ```bash
@@ -95,6 +95,16 @@ cd KINO-AI-Video-Director/frontend
 npm run dev
 ```
 Open `http://localhost:3000` in your browser.
+
+### 4. Desktop app (macOS `.dmg` / Windows `.exe`)
+```bash
+npm run desktop:install   # electron toolchain
+npm run fetch:ffmpeg      # platform ffmpeg/ffprobe into bin/
+npm run desktop:dev       # Next.js + Electron + bundled FastAPI on 127.0.0.1:8001
+npm run desktop:build:mac # DMG + .app (arm64/x64) with a bundled Python runtime
+npm run desktop:build:win # NSIS installer (x64)
+```
+The packaged app ships its own FastAPI runtime (PyInstaller) and FFmpeg sidecars, writes projects to the OS user-data directory, and needs no external terminal or venv. See [DESKTOP.md](DESKTOP.md) for ports, environment variables, and troubleshooting.
 
 ---
 

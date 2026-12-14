@@ -11,9 +11,10 @@ import json
 import logging
 from typing import Dict, Any, List, Optional
 
+from backend.projects.manager import find_project_dir
+
 logger = logging.getLogger("hyperframes.parser")
 
-PROJECTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "projects"))
 
 CLIP_TAG_REGEX = re.compile(
     r'<(?P<tag>[a-zA-Z0-9]+)\s+[^>]*class=["\'][^"\']*\bclip\b[^"\']*["\'][^>]*>',
@@ -116,7 +117,7 @@ def parse_composition_html(html_content: str) -> List[Dict[str, Any]]:
 
 def get_project_decisions(project_id: str) -> List[Dict[str, Any]]:
     """Reads index.html for project_id and parses all clips."""
-    index_path = os.path.join(PROJECTS_DIR, project_id, "index.html")
+    index_path = os.path.join(find_project_dir(project_id), "index.html")
     if not os.path.exists(index_path):
         return []
     try:
@@ -138,7 +139,7 @@ def update_clip_timing_in_html(
     Directly updates data-start and data-duration attributes for a target element
     in the project's index.html without re-writing or corrupting other parts of the DOM.
     """
-    index_path = os.path.join(PROJECTS_DIR, project_id, "index.html")
+    index_path = os.path.join(find_project_dir(project_id), "index.html")
     if not os.path.exists(index_path):
         return False
 
@@ -196,7 +197,7 @@ def update_clip_timing_in_html(
         f.write(updated_html)
 
     # Also update meta.json duration if this clip extends past current duration
-    meta_path = os.path.join(PROJECTS_DIR, project_id, "meta.json")
+    meta_path = os.path.join(find_project_dir(project_id), "meta.json")
     if os.path.exists(meta_path):
         try:
             with open(meta_path, "r", encoding="utf-8") as mf:

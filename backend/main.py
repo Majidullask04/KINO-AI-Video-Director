@@ -17,6 +17,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from backend.db import init_firebase, get_current_user, get_masked_settings, set_settings
+from backend.db.firebase import is_local_mode
 from backend.hyperframes.routes import router as hyperframes_router
 from backend.projects.routes import router as projects_router
 from backend.cli.routes import router as cli_router
@@ -98,11 +99,18 @@ def root():
 
 @app.get("/api/health")
 def api_health():
+    """Liveness + storage probe used by the Electron shell and the UI doctor panel."""
     prereqs = check_system_prerequisites()
+    projects_root = ensure_projects_root()
+    writable = os.access(projects_root, os.W_OK)
     return {
         "status": "online",
         "service": "KINO HyperFrames Studio",
-        "storage": "Local Filesystem (projects/)",
+        "storage": "Local Filesystem",
+        "projects_root": projects_root,
+        "storage_writable": writable,
+        "packaged": bool(os.environ.get("KINO_PROJECTS_DIR")),
+        "local_mode": is_local_mode(),
         "prerequisites": prereqs,
         "timestamp": int(time.time() * 1000)
     }

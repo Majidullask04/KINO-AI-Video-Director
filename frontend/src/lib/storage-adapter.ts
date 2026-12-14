@@ -9,7 +9,7 @@ import {
   LocalAssetRecord,
   ProjectCheckpoint,
 } from "@/types";
-import { API_BASE } from "@/utils/media";
+import { API_BASE, getBackendUrl } from "@/utils/media";
 import { putMediaBlob } from "./media-engine";
 import {
   serializeTimelineToHtml,
@@ -39,7 +39,7 @@ export async function checkBackendAvailability(force = false): Promise<boolean> 
   const timeoutId = setTimeout(() => controller.abort(), 800);
 
   try {
-    const res = await authFetch(`${API_BASE}/api/health`, {
+    const res = await authFetch(`${getBackendUrl()}/api/health`, {
       method: "GET",
       signal: controller.signal,
     });
@@ -379,7 +379,16 @@ export async function saveAsset(projectId: string, file: File): Promise<LocalAss
         const data = await res.json();
         if (data.assets && data.assets.length > 0) {
           const backendAsset = data.assets[0];
-          assetRecord.url = `${API_BASE}${backendAsset.url || backendAsset.video_url}`;
+          // The backend stores uploads under a collision-safe `raw_<id>_<name>`
+          // filename; adopt it so the clip's `sourceAsset` points at the real
+          // file inside assets/ (the compiler emits ./assets/<filename>).
+          if (backendAsset.filename) {
+            assetRecord.filename = backendAsset.filename;
+          }
+          const backendPath = backendAsset.url || backendAsset.video_url;
+          if (backendPath) {
+            assetRecord.url = `${API_BASE}${backendPath}`;
+          }
         }
       }
     } catch (e) {
@@ -526,8 +535,21 @@ export async function deleteCheckpoint(checkpointId: string): Promise<void> {
 // Timeline Sync & State Management
 // ─────────────────────────────────────────────────────────────
 
-export async function getTimeline(projectId: string): Promise<TimelineProjectState> {
+export async function getTimeline(
+  projectId: string,
+  opts?: { preferDisk?: boolean }
+): Promise<TimelineProjectState> {
   const isOnline = await checkBackendAvailability();
+
+  // CLI/agent edits write index.html directly, so a workspace refresh must
+  // read the composition on disk instead of a stale Firestore/IndexedDB row.
+  if (opts?.preferDisk) {
+    const html = await getFile(projectId, "index.html");
+    if (html) {
+      return parseHtmlToTimeline(html, projectId);
+    }
+  }
+
   if (isOnline) {
     try {
       const res = await authFetch(`${API_BASE}/api/projects/${projectId}`);

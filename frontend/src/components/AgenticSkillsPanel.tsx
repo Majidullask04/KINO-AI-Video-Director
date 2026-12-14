@@ -19,6 +19,7 @@ import {
   Play,
 } from "lucide-react";
 import { HairlineFigure } from "./HairlineFigure";
+import { getBackendHostLabel } from "@/utils/media";
 import {
   QUICK_FFMPEG_SKILLS,
   QuickSkillPreset,
@@ -102,8 +103,8 @@ export const AgenticSkillsPanel: React.FC<AgenticSkillsPanelProps> = ({
         <div className="rounded-md border border-rule bg-paper px-3 py-3">
           <HairlineFigure kind="terminal" label="Local FFmpeg worker offline" showCaption={false} />
           <p className="mt-2 text-center text-[10.5px] leading-5 text-muted">
-            Start the local worker on port <span className="num text-ink">8001</span> to unlock the
-            FFmpeg toolset.
+            Start the local worker at <span className="num text-ink">{getBackendHostLabel()}</span> to
+            unlock the FFmpeg toolset.
           </p>
           <button onClick={onRetryDoctor} className="btn-secondary mt-2 h-7 w-full justify-center text-[10px]">
             <RefreshCw size={11} />

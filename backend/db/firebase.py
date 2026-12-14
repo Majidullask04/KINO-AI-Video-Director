@@ -15,7 +15,8 @@ import json
 import uuid
 import time
 import logging
-from typing import Any, Dict, List, Optional
+import functools
+from typing import Any, Callable, Dict, List, Optional
 
 from dotenv import load_dotenv
 from fastapi import Header, HTTPException, Query
@@ -23,9 +24,68 @@ import firebase_admin
 from firebase_admin import auth as fb_auth
 from firebase_admin import credentials, firestore
 
+from backend.db import local_store
+
 logger = logging.getLogger("kino.db.firebase")
 
 _firebase_initialized = False
+
+
+# ─── Local desktop mode ──────────────────────────────────────────────────────
+
+
+def firebase_credentials_configured() -> bool:
+    """True when Firebase Admin has real service-account credentials on disk.
+
+    A bare `FIREBASE_PROJECT_ID` is not enough: ID-token verification and
+    Firestore both need credentials, so the Desktop shell treats that as
+    "cloud unavailable" and keeps working on local disk state instead. Do not
+    probe `firebase_admin._apps` here — `init_firebase()` may have created an
+    app from a project id alone, and that app cannot authenticate anything.
+    """
+    sa_path = (
+        os.environ.get("FIREBASE_SERVICE_ACCOUNT_PATH")
+        or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
+        or ""
+    ).strip()
+    return bool(sa_path and os.path.isfile(os.path.expanduser(sa_path)))
+
+
+def is_local_mode() -> bool:
+    """Resolves whether auth/persistence may use the local desktop fallback.
+
+    `KINO_LOCAL_MODE=1` forces it (the Electron shell always sets this) and
+    `KINO_LOCAL_MODE=0` forces cloud-only. When unset, a machine with no
+    Firebase credentials automatically behaves as a local desktop install so
+    `python -m uvicorn backend.main:app` works out of the box.
+    """
+    flag = (os.environ.get("KINO_LOCAL_MODE") or "").strip().lower()
+    if flag in ("1", "true", "yes", "on"):
+        return True
+    if flag in ("0", "false", "no", "off"):
+        return False
+    return not firebase_credentials_configured()
+
+
+def _local_fallback(fn: Callable) -> Callable:
+    """Delegates persistence to the JSON store whenever cloud mode is inactive."""
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        if is_local_mode():
+            local_fn = getattr(local_store, fn.__name__)
+            return local_fn(*args, **kwargs)
+        try:
+            return fn(*args, **kwargs)
+        except RuntimeError as exc:
+            # Firebase configured at import time but client creation failed
+            # (offline machine, revoked service account): degrade gracefully.
+            if "not initialized" in str(exc):
+                logger.warning("Firestore unavailable, using local store: %s", exc)
+                return getattr(local_store, fn.__name__)(*args, **kwargs)
+            raise
+
+    return wrapper
 
 
 def init_firebase() -> Optional[firebase_admin.App]:
@@ -93,8 +153,14 @@ def get_current_user(authorization: Optional[str] = Header(None)) -> str:
     """
     FastAPI dependency that verifies `Authorization: Bearer <idToken>`
     via `firebase_admin.auth.verify_id_token()` and returns the user's `uid`.
+
+    In local desktop mode (`KINO_LOCAL_MODE=1`, or no Firebase credentials) a
+    missing token resolves to the single local user `"default"`. A *present*
+    token is still fully verified, so cloud sessions never silently downgrade.
     """
     if not authorization or not authorization.startswith("Bearer "):
+        if is_local_mode():
+            return "default"
         raise HTTPException(
             status_code=401,
             detail="Missing or invalid Authorization header (expected Bearer <token>)",
@@ -102,6 +168,8 @@ def get_current_user(authorization: Optional[str] = Header(None)) -> str:
 
     token = authorization[len("Bearer "):].strip()
     if not token:
+        if is_local_mode():
+            return "default"
         raise HTTPException(status_code=401, detail="Empty Firebase ID token")
 
     if not firebase_admin._apps:
@@ -110,6 +178,12 @@ def get_current_user(authorization: Optional[str] = Header(None)) -> str:
     try:
         decoded = fb_auth.verify_id_token(token)
     except Exception as exc:
+        # Local desktop mode is single-user: unauthenticated requests already
+        # resolve to "default", so a stale/expired browser token must not lock
+        # the operator out when the machine has no Firebase credentials.
+        if is_local_mode() and not firebase_credentials_configured():
+            logger.info("Ignoring unverifiable Firebase token in local mode: %s", exc)
+            return "default"
         raise HTTPException(
             status_code=401,
             detail=f"Invalid or expired Firebase ID token: {exc}",
@@ -130,6 +204,8 @@ def get_current_user_media(
         return get_current_user(authorization=authorization)
     if token:
         return get_current_user(authorization=f"Bearer {token}")
+    if is_local_mode():
+        return "default"
     raise HTTPException(status_code=401, detail="Missing Firebase ID token for media asset")
 
 
@@ -159,6 +235,7 @@ def _delete_subcollection(col_ref, batch_size: int = 100) -> None:
 # ─── Projects ────────────────────────────────────────────────────────────────
 
 
+@_local_fallback
 def upsert_project(
     uid: str,
     project_id: str,
@@ -216,6 +293,7 @@ def upsert_project(
     return data
 
 
+@_local_fallback
 def get_project_row(uid: str, project_id: str) -> Optional[Dict[str, Any]]:
     db = get_firestore_client()
     snap = _project_doc(db, uid, project_id).get()
@@ -226,6 +304,7 @@ def get_project_row(uid: str, project_id: str) -> Optional[Dict[str, Any]]:
     return data
 
 
+@_local_fallback
 def list_project_rows(uid: str) -> List[Dict[str, Any]]:
     db = get_firestore_client()
     snaps = _user_doc(db, uid).collection("projects").stream()
@@ -238,6 +317,7 @@ def list_project_rows(uid: str) -> List[Dict[str, Any]]:
     return rows
 
 
+@_local_fallback
 def delete_project_row(uid: str, project_id: str) -> None:
     db = get_firestore_client()
     proj_ref = _project_doc(db, uid, project_id)
@@ -260,6 +340,7 @@ def _list_revisions_ordered(proj_ref) -> List[Dict[str, Any]]:
     return revs
 
 
+@_local_fallback
 def save_timeline_with_revision(
     uid: str,
     project_id: str,
@@ -342,6 +423,7 @@ def save_timeline_with_revision(
     }
 
 
+@_local_fallback
 def undo_project_timeline(uid: str, project_id: str) -> Optional[Dict[str, Any]]:
     db = get_firestore_client()
     proj_ref = _project_doc(db, uid, project_id)
@@ -370,6 +452,7 @@ def undo_project_timeline(uid: str, project_id: str) -> Optional[Dict[str, Any]]
     }
 
 
+@_local_fallback
 def redo_project_timeline(uid: str, project_id: str) -> Optional[Dict[str, Any]]:
     db = get_firestore_client()
     proj_ref = _project_doc(db, uid, project_id)
@@ -398,6 +481,7 @@ def redo_project_timeline(uid: str, project_id: str) -> Optional[Dict[str, Any]]
     }
 
 
+@_local_fallback
 def get_revision_counts(uid: str, project_id: str) -> Dict[str, Any]:
     db = get_firestore_client()
     proj_ref = _project_doc(db, uid, project_id)
@@ -418,6 +502,7 @@ def get_revision_counts(uid: str, project_id: str) -> Dict[str, Any]:
 # ─── Assets & Transcripts ─────────────────────────────────────────────────────
 
 
+@_local_fallback
 def upsert_asset(
     uid: str,
     project_id: str,
@@ -506,6 +591,7 @@ def upsert_asset(
     return data
 
 
+@_local_fallback
 def get_asset_by_filename(uid: str, project_id: str, filename: str) -> Optional[Dict[str, Any]]:
     db = get_firestore_client()
     snaps = list(
@@ -522,6 +608,7 @@ def get_asset_by_filename(uid: str, project_id: str, filename: str) -> Optional[
     return d
 
 
+@_local_fallback
 def list_project_assets(uid: str, project_id: str) -> List[Dict[str, Any]]:
     db = get_firestore_client()
     snaps = _project_doc(db, uid, project_id).collection("assets").stream()
@@ -534,6 +621,7 @@ def list_project_assets(uid: str, project_id: str) -> List[Dict[str, Any]]:
     return rows
 
 
+@_local_fallback
 def update_asset_transcript(
     uid: str, project_id: str, filename: str, transcript: Dict[str, Any]
 ) -> None:
@@ -544,6 +632,7 @@ def update_asset_transcript(
         snaps[0].reference.update({"transcript_json": json.dumps(transcript)})
 
 
+@_local_fallback
 def update_asset_contact_sheet(
     uid: str, project_id: str, filename: str, contact_sheet_url: str
 ) -> None:
@@ -554,6 +643,7 @@ def update_asset_contact_sheet(
         snaps[0].reference.update({"contact_sheet_url": contact_sheet_url})
 
 
+@_local_fallback
 def delete_asset_row(uid: str, project_id: str, filename: str) -> None:
     db = get_firestore_client()
     assets_col = _project_doc(db, uid, project_id).collection("assets")
@@ -564,6 +654,7 @@ def delete_asset_row(uid: str, project_id: str, filename: str) -> None:
 # ─── Chat Messages ────────────────────────────────────────────────────────────
 
 
+@_local_fallback
 def append_chat_message(
     uid: str,
     project_id: str,
@@ -589,6 +680,7 @@ def append_chat_message(
     return msg_id
 
 
+@_local_fallback
 def list_chat_messages(uid: str, project_id: str, limit: int = 100) -> List[Dict[str, Any]]:
     db = get_firestore_client()
     snaps = _project_doc(db, uid, project_id).collection("messages").stream()
@@ -604,6 +696,7 @@ def list_chat_messages(uid: str, project_id: str, limit: int = 100) -> List[Dict
 # ─── Jobs ─────────────────────────────────────────────────────────────────────
 
 
+@_local_fallback
 def create_job_row(
     uid: str,
     job_id: str,
@@ -629,6 +722,7 @@ def create_job_row(
     })
 
 
+@_local_fallback
 def update_job_row(
     uid: str,
     job_id: str,
@@ -657,6 +751,7 @@ def update_job_row(
     _project_doc(db, uid, project_id).collection("jobs").document(job_id).set(updates, merge=True)
 
 
+@_local_fallback
 def get_job_row(uid: str, project_id: str, job_id: str) -> Optional[Dict[str, Any]]:
     db = get_firestore_client()
     snap = _project_doc(db, uid, project_id).collection("jobs").document(job_id).get()
@@ -674,6 +769,7 @@ def _settings_doc(db, uid: str):
     return _user_doc(db, uid).collection("settings").document("config")
 
 
+@_local_fallback
 def get_all_settings(uid: str) -> Dict[str, str]:
     db = get_firestore_client()
     snap = _settings_doc(db, uid).get()
@@ -683,6 +779,7 @@ def get_all_settings(uid: str) -> Dict[str, str]:
     return {str(k): str(v) for k, v in raw.items() if k != "updated_at" and v is not None}
 
 
+@_local_fallback
 def get_masked_settings(uid: str) -> Dict[str, Any]:
     raw = get_all_settings(uid)
     out: Dict[str, Any] = {}
@@ -697,6 +794,7 @@ def get_masked_settings(uid: str) -> Dict[str, Any]:
     return out
 
 
+@_local_fallback
 def set_settings(uid: str, updates: Dict[str, Optional[str]]) -> None:
     db = get_firestore_client()
     doc_ref = _settings_doc(db, uid)
@@ -718,6 +816,7 @@ def set_settings(uid: str, updates: Dict[str, Optional[str]]) -> None:
             doc_ref.set(data)
 
 
+@_local_fallback
 def get_setting(uid: str, key: str, default: Optional[str] = None) -> Optional[str]:
     settings = get_all_settings(uid)
     return settings.get(key, default)
