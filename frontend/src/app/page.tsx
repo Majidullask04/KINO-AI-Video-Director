@@ -598,7 +598,7 @@ export default function Home() {
     }
   };
 
-  const handleCreateNewProject = async (prompt: string, cuts: string[]) => {
+  const handleCreateNewProject = async (prompt: string, cuts: string[]): Promise<string | undefined> => {
     const title = prompt.slice(0, 32).trim() || "Untitled Production";
     try {
       const newProj = await createProject({
@@ -612,8 +612,10 @@ export default function Home() {
       await fetchProjects();
       await loadProjectDetails(newProj);
       setCurrentScreen("studio");
+      return newProj?.id;
     } catch (e) {
       console.error("Error creating project:", e);
+      return undefined;
     }
   };
 
@@ -626,7 +628,7 @@ export default function Home() {
         const d = await metaRes.json();
         try {
           meta = JSON.parse(d.content);
-        } catch {}
+        } catch { }
       }
       meta = { ...meta, title: newTitle };
       await authFetch(`${API_BASE}/api/projects/${activeProject.id}/files/meta.json`, {
@@ -694,9 +696,8 @@ export default function Home() {
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-4 right-4 z-[500] flex max-w-[380px] items-start gap-3 rounded-lg border bg-paper-3 px-3.5 py-3 shadow-[0_20px_48px_-16px_rgba(0,0,0,0.9)] ${
-            toastNotice.tone === "error" ? "border-error/40" : "border-rule-2"
-          }`}
+          className={`fixed bottom-4 right-4 z-[500] flex max-w-[380px] items-start gap-3 rounded-lg border bg-paper-3 px-3.5 py-3 shadow-[0_20px_48px_-16px_rgba(0,0,0,0.9)] ${toastNotice.tone === "error" ? "border-error/40" : "border-rule-2"
+            }`}
         >
           {toastNotice.tone === "error" ? (
             <AlertCircle size={15} className="mt-0.5 shrink-0 text-error" />

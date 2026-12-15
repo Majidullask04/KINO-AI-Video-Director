@@ -28,7 +28,6 @@ import { BrandKitsDrawer } from "../BrandKitsDrawer";
 import { SettingsDoctorModal } from "../SettingsDoctorModal";
 import { deleteProject, checkBackendAvailability } from "@/lib/storage-adapter";
 import { ingestUrlStream } from "@/lib/ffmpeg-skills";
-import { useStudioStore } from "@/store/useStudioStore";
 
 interface HomeDashboardViewProps {
   projects: Project[];
@@ -37,7 +36,7 @@ interface HomeDashboardViewProps {
   projectsError?: string | null;
   onSelectProject: (p: Project) => void;
   onOpenStudio: () => void;
-  onCreateNewProject: (prompt: string, cuts: string[]) => Promise<void>;
+  onCreateNewProject: (prompt: string, cuts: string[]) => Promise<string | undefined>;
   onRefreshProjects: () => void | Promise<void>;
 }
 
@@ -128,6 +127,8 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
       setPromptText((prev) =>
         prev ? `${prev} (Footage: ${names})` : `Cut a film from local footage: ${names}`
       );
+      // Reset so selecting the same file again re-triggers onChange.
+      e.target.value = "";
     }
   };
 
@@ -155,15 +156,12 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
     try {
       const trimmed = promptText.trim();
       const isUrl = /^https?:\/\/\S+$/i.test(trimmed);
-      await onCreateNewProject(
+      const createdId = await onCreateNewProject(
         isUrl ? "URL Media Import" : trimmed || "Untitled Production",
         selectedCuts
       );
-      if (isUrl) {
-        const latestProjId = useStudioStore.getState().timeline?.projectId || activeProject?.id;
-        if (latestProjId) {
-          await ingestUrlStream(latestProjId, trimmed, { autoAddToTimeline: true }, () => { });
-        }
+      if (isUrl && createdId) {
+        await ingestUrlStream(createdId, trimmed, { autoAddToTimeline: true }, () => { });
       }
       onOpenStudio();
     } catch (e) {
@@ -289,8 +287,8 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                     <div
                       key={p.id}
                       className={`group flex items-center gap-2 rounded-md border px-2 py-1.5 transition-colors ${isActive
-                          ? "border-rule-2 bg-paper-3"
-                          : "border-transparent hover:border-rule hover:bg-paper-3/60"
+                        ? "border-rule-2 bg-paper-3"
+                        : "border-transparent hover:border-rule hover:bg-paper-3/60"
                         }`}
                     >
                       <button
@@ -303,8 +301,8 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                       >
                         <span
                           className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] border font-mono text-[10px] font-semibold ${isActive
-                              ? "border-accent-line bg-accent-soft text-accent"
-                              : "border-rule bg-paper text-muted"
+                            ? "border-accent-line bg-accent-soft text-accent"
+                            : "border-rule bg-paper text-muted"
                             }`}
                         >
                           {monogram(p.title)}
@@ -375,7 +373,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                     {isBackendOnline ? "Local engine" : "Browser storage"}
                   </span>
                   <span className="h-px w-6 bg-rule" />
-                  <span className="text-[10px] text-faint">
+                  <span className="text-[10px] text-faint" suppressHydrationWarning>
                     {new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}
                   </span>
                 </div>
@@ -536,8 +534,8 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                               onClick={() => toggleCut(cut)}
                               aria-pressed={isSelected}
                               className={`flex h-8 items-center justify-center gap-1 rounded-md border text-[11px] font-medium transition-colors ${isSelected
-                                  ? "border-accent-line bg-accent-soft text-accent"
-                                  : "border-rule bg-paper text-muted hover:border-rule-2 hover:text-ink"
+                                ? "border-accent-line bg-accent-soft text-accent"
+                                : "border-rule bg-paper text-muted hover:border-rule-2 hover:text-ink"
                                 }`}
                             >
                               {isSelected && <Check size={10} />}

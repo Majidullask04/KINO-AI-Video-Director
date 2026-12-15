@@ -17,10 +17,10 @@ export default function PreviewHome() {
     <HomeDashboardView
       projects={MOCK}
       activeProject={MOCK[0]}
-      onSelectProject={() => {}}
-      onOpenStudio={() => {}}
-      onCreateNewProject={async () => {}}
-      onRefreshProjects={() => {}}
+      onSelectProject={() => { }}
+      onOpenStudio={() => { }}
+      onCreateNewProject={async (): Promise<string | undefined> => undefined}
+      onRefreshProjects={() => { }}
     />
   );
 }

@@ -15,17 +15,17 @@ interface LandingViewProps {
   onManagePreferences: () => void;
   projects?: Project[];
   onSelectProject?: (p: Project) => void;
-  onCreateNewProject?: (prompt: string, cuts: string[]) => Promise<void>;
+  onCreateNewProject?: (prompt: string, cuts: string[]) => Promise<string | undefined>;
   onRefreshProjects?: () => void;
 }
 
 export const LandingView: React.FC<LandingViewProps> = ({
   projects = [],
   activeProject,
-  onSelectProject = () => {},
+  onSelectProject = () => { },
   onOpenStudio,
-  onCreateNewProject = async () => {},
-  onRefreshProjects = () => {},
+  onCreateNewProject = async (): Promise<string | undefined> => undefined,
+  onRefreshProjects = () => { },
 }) => {
   return (
     <HomeDashboardView
