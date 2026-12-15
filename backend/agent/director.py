@@ -12,15 +12,25 @@ import re
 import json
 import time
 import uuid
+import shutil
 import asyncio
 import logging
+import subprocess
+from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import httpx
 
+from backend.cli.runner import get_augmented_env, get_preferred_ffmpeg_path, build_agent_args
+from backend.projects.manager import (
+    get_project_dir,
+    generate_project_manifest,
+    create_git_checkpoint,
+)
 from backend.db import (
     get_project_row,
     upsert_project,
+    upsert_asset,
     list_project_assets,
     get_asset_by_filename,
     save_timeline_with_revision,
@@ -49,6 +59,157 @@ SPEECH_INTENT_RE = re.compile(
     r"\b(audio|speech|voice|caption|captions|subtitle|subtitles|transcript|intro|filler|um|uh|hook|say|said|talk|content)\b",
     re.IGNORECASE,
 )
+
+MUSIC_INTENT_RE = re.compile(
+    r"\b(music|bgm|soundtrack|background\s+audio|ambient\s+bed|song|music\s+track|audio\s+bed)\b",
+    re.IGNORECASE,
+)
+
+MEDIA_SKILL_INTENT_RE = re.compile(
+    r"\b(silence|dead\s*air|reframe|9:16|vertical|tiktok|reels|shorts|loudness|normalize|lufs|transcribe|caption|subtitles|color\s*grade|trim|cut)\b",
+    re.IGNORECASE,
+)
+
+_ACTIVE_AGENT_PROCS: Dict[str, asyncio.subprocess.Process] = {}
+
+
+async def cancel_agent_execution(project_id: str) -> Dict[str, Any]:
+    """Terminates an active CLI/agent subprocess for `project_id`."""
+    proc = _ACTIVE_AGENT_PROCS.pop(project_id, None)
+    if proc and proc.returncode is None:
+        try:
+            proc.terminate()
+            await asyncio.wait_for(proc.wait(), timeout=2.0)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        return {"cancelled": True, "project_id": project_id}
+    return {"cancelled": False, "project_id": project_id}
+
+
+def generate_ambient_bed(project_id: str, duration: float = 12.0, uid: str = "default") -> Dict[str, Any]:
+    """Synthesizes a clean ambient synth pad `.m4a` via FFmpeg and mounts it on T3 Master Audio."""
+    proj_dir = Path(get_project_dir(project_id, uid=uid)).resolve()
+    assets_dir = proj_dir / "assets"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    dur = max(4.0, min(120.0, float(duration or 12.0)))
+    short_id = uuid.uuid4().hex[:6]
+    filename = f"ambient_bed_{short_id}.m4a"
+    out_path = assets_dir / filename
+    ffmpeg_bin = get_preferred_ffmpeg_path()
+
+    fade_out_start = max(0.5, dur - 1.5)
+    filter_expr = (
+        f"sine=frequency=130.81:duration={dur}[c3];"
+        f"sine=frequency=196.00:duration={dur}[g3];"
+        f"sine=frequency=246.94:duration={dur}[b3];"
+        f"sine=frequency=293.66:duration={dur}[d4];"
+        f"[c3][g3][b3][d4]amix=inputs=4:duration=longest:dropout_transition=2,"
+        f"lowpass=f=680,volume=0.14,"
+        f"afade=t=in:st=0:d=1.2,afade=t=out:st={fade_out_start:.2f}:d=1.5[out]"
+    )
+    res = subprocess.run(
+        [
+            ffmpeg_bin, "-y",
+            "-filter_complex", filter_expr,
+            "-map", "[out]",
+            "-c:a", "aac", "-b:a", "192k",
+            str(out_path),
+        ],
+        env=get_augmented_env(),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if res.returncode != 0 or not out_path.exists():
+        raise RuntimeError(res.stderr.strip() or "Failed to generate ambient synth bed")
+
+    probe_data: Dict[str, Any] = {"duration": dur, "has_audio": True, "has_video": False, "codec": "aac"}
+    try:
+        p_res = run_single_tool(project_id, "probe", {"inputs": [filename]}, timeout=30, uid=uid)
+        if p_res.get("success") and p_res.get("data"):
+            raw = p_res["data"]
+            probe_data = raw.get("files", [raw])[0] if isinstance(raw, dict) and "files" in raw else raw
+    except Exception:
+        pass
+
+    asset_id = f"asset_{uuid.uuid4().hex[:10]}"
+    if not get_project_row(uid, project_id):
+        upsert_project(uid=uid, project_id=project_id, name=project_id.replace("-", " ").title())
+
+    saved_asset = upsert_asset(
+        uid=uid,
+        asset_id=asset_id,
+        project_id=project_id,
+        filename=filename,
+        original_name="Ambient Synth Bed",
+        media_type="audio",
+        duration=float(probe_data.get("duration") or dur),
+        probe_data=probe_data,
+        is_derived=True,
+    )
+    generate_project_manifest(project_id, force=True, uid=uid)
+
+    proj_row = get_project_row(uid, project_id) or {}
+    timeline = proj_row.get("timeline")
+    if timeline is None and proj_row.get("timeline_json"):
+        try:
+            timeline = json.loads(proj_row["timeline_json"])
+        except Exception:
+            timeline = {}
+    timeline = timeline or {"projectId": project_id, "width": 1920, "height": 1080, "fps": 30, "aspectRatio": "16:9", "duration": dur, "clips": []}
+    clips = list(timeline.get("clips") or [])
+    clips.append({
+        "id": f"clip-audio-{short_id}",
+        "name": "Ambient Synth Bed",
+        "type": "audio",
+        "start": 0.0,
+        "duration": float(probe_data.get("duration") or dur),
+        "trimStart": 0,
+        "trimEnd": 0,
+        "trackIndex": 3,
+        "sourceAsset": filename,
+        "sourceUrl": f"/api/projects/{project_id}/assets/{filename}",
+        "transform": {"x": 0, "y": 0, "width": 100, "height": 100, "scale": 1, "rotation": 0, "opacity": 1},
+        "audio": {"volume": 25, "muted": False, "fadeIn": 1.0, "fadeOut": 1.5, "speed": 1},
+    })
+    updated_timeline = {**timeline, "duration": max(float(timeline.get("duration") or 12.0), dur), "clips": clips}
+    save_timeline_with_revision(uid, project_id, updated_timeline, label="Added ambient synth bed on T3", record_revision=True)
+    return {
+        "asset": {**saved_asset, "url": f"/api/projects/{project_id}/assets/{filename}"},
+        "timeline": updated_timeline,
+    }
+
+
+async def _call_ollama_planner(prompt: str, system_prompt: str, model: str = "qwen2.5-coder:14b", base_url: str = "http://127.0.0.1:11434") -> Dict[str, Any]:
+    """Calls local Ollama chat API expecting strict JSON output."""
+    url = f"{base_url.rstrip('/')}/api/chat"
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            res = await client.post(
+                url,
+                json={
+                    "model": model,
+                    "format": "json",
+                    "stream": False,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": prompt},
+                    ],
+                },
+            )
+            if res.status_code != 200:
+                return {"ok": False, "error": f"Ollama HTTP {res.status_code}: {res.text[:200]}"}
+            data = res.json()
+            txt = (data.get("message") or {}).get("content") or ""
+            parsed = _extract_json_block(txt)
+            if parsed:
+                return {"ok": True, "plan": parsed, "model": model}
+            return {"ok": False, "error": "Ollama did not return valid JSON"}
+    except Exception as exc:
+        return {"ok": False, "error": f"Ollama connection failed: {exc}"}
 
 
 def _extract_json_block(text: str) -> Optional[Dict[str, Any]]:
@@ -294,6 +455,70 @@ async def execute_agent_stream(
     # Record user prompt in Firestore messages
     append_chat_message(uid, project_id, "user", prompt)
 
+    # ── Intent Check 1: Missing Audio / Music Guard ──
+    if MUSIC_INTENT_RE.search(prompt) and not MEDIA_SKILL_INTENT_RE.search(prompt):
+        audio_assets = [
+            a for a in assets
+            if a.get("media_type") == "audio"
+            or str(a.get("filename", "")).lower().endswith((".mp3", ".wav", ".m4a", ".aac", ".ogg"))
+        ]
+        if not audio_assets:
+            msg = "No audio file exists in this project's assets yet. Import an audio file, paste a URL, or generate a clean ambient synth bed."
+            append_chat_message(uid, project_id, "assistant", msg)
+            yield {
+                "event": "needs_asset",
+                "asset_type": "audio",
+                "title": "No audio track in project",
+                "message": msg,
+                "options": ["import_file", "import_url", "generate_ambient_bed"],
+            }
+            return
+
+        # Mount existing audio onto T3 Master Audio
+        chosen = audio_assets[0]
+        audio_dur = float(chosen.get("duration") or timeline.get("duration") or 12.0)
+        new_audio_clip = {
+            "id": f"clip-audio-{uuid.uuid4().hex[:6]}",
+            "name": chosen.get("original_name") or chosen["filename"],
+            "type": "audio",
+            "start": 0.0,
+            "duration": audio_dur,
+            "trimStart": 0,
+            "trimEnd": 0,
+            "trackIndex": 3,
+            "sourceAsset": chosen["filename"],
+            "sourceUrl": f"/api/projects/{project_id}/assets/{chosen['filename']}",
+            "transform": {"x": 0, "y": 0, "width": 100, "height": 100, "scale": 1, "rotation": 0, "opacity": 1},
+            "audio": {"volume": 25, "muted": False, "fadeIn": 1.0, "fadeOut": 1.5, "speed": 1},
+        }
+        updated_timeline = {
+            **timeline,
+            "duration": max(float(timeline.get("duration") or 12.0), audio_dur),
+            "clips": [*clips, new_audio_clip],
+        }
+        explanation = f"Mounted '{chosen['filename']}' onto T3 Master Audio at 25% bed volume."
+        save_timeline_with_revision(uid, project_id, updated_timeline, label=explanation[:64], record_revision=True)
+        append_chat_message(uid, project_id, "assistant", explanation)
+        rev_counts = get_revision_counts(uid, project_id)
+        yield {
+            "event": "workspace_updated",
+            "project_id": project_id,
+            "timeline": updated_timeline,
+            "assets": assets,
+        }
+        yield {
+            "event": "pipeline_complete",
+            "success": True,
+            "project_id": project_id,
+            "explanation": explanation,
+            "timeline": updated_timeline,
+            "assets": assets,
+            "chat_messages": list_chat_messages(uid, project_id),
+            **rev_counts,
+            "message": explanation,
+        }
+        return
+
     # Find active media asset
     target_clip = next((c for c in clips if c.get("id") == selected_clip_id and c.get("sourceAsset")), None)
     if not target_clip:
@@ -365,34 +590,174 @@ async def execute_agent_stream(
     api_key = get_setting(uid, "gemini_api_key") or os.environ.get("GEMINI_API_KEY", "")
     active_model = get_setting(uid, "active_model", "gemini-3.8-flash")
 
-    plan: Optional[Dict[str, Any]] = None
-    if engine == "gemini" and api_key.strip():
-        tools_summary = "\n".join(
-            f"- {t['name']} ({t['role']}): {t['description']} | params: {', '.join(t['parameters'].keys())}"
-            for t in skill_ctx.get("tools", [])
-        )
-        transcript_text = ""
-        if transcript_data and transcript_data.get("segments"):
-            transcript_text = "\nTIMESTAMPED TRANSCRIPT:\n" + "\n".join(
-                f"[{s['start']}s - {s['end']}s] {s['text']}" for s in transcript_data["segments"][:60]
-            )
-        sys_prompt = (
-            "You are KINO's AI Video Director (the Brain). Plan edits using ONLY real probed telemetry, "
-            "timestamped transcripts, and contract-backed ffmpeg-skill tools.\n"
-            f"ACTIVE ASSET: {source_asset or 'none'}\n"
-            f"PROBE TELEMETRY: {json.dumps(probe_data or {})}\n"
-            f"{transcript_text}\n"
-            f"TIMELINE: duration={timeline.get('duration')}s, aspect={timeline.get('aspectRatio')}, clips={len(clips)}\n"
-            f"AVAILABLE TOOLS:\n{tools_summary}\n\n"
-            "Return STRICT JSON ONLY:\n"
-            '{"explanation": "short summary", "ffmpeg_steps": [{"tool": "name", "args": {}, "reason": "..."}], '
-            '"timeline_mutations": [{"start": 0.0, "end": 3.0, "text": "editable T0 caption", "style": {"fontSize": 36, "color": "#F3F4F6"}}]}'
-        )
-        g_res = await _call_gemini_planner(prompt, sys_prompt, api_key, active_model)
-        if g_res.get("ok"):
-            plan = g_res["plan"]
+    # ── Branch A: Local CLI Coding Agent (`cli:opencode`, `cli:claude`, `cli:gemini`, `cli:codex`) ──
+    if engine.startswith("cli:") and not MEDIA_SKILL_INTENT_RE.search(prompt):
+        cli_id = engine.split(":", 1)[1].strip()
+        cmd_map = {"opencode": "opencode", "claude": "claude", "gemini": "gemini", "codex": "codex"}
+        cli_bin = cmd_map.get(cli_id, cli_id)
+        aug_env = get_augmented_env()
+        resolved_bin = shutil.which(cli_bin, path=aug_env.get("PATH", ""))
+        if not resolved_bin:
+            err_msg = f"Local CLI agent '{cli_bin}' is not installed or not found on PATH."
+            append_chat_message(uid, project_id, "assistant", err_msg)
+            yield {"event": "pipeline_error", "error": err_msg, "suggested_action": "switch_agent"}
+            return
 
-    if not plan:
+        proj_dir = get_project_dir(project_id, uid=uid)
+        os.makedirs(proj_dir, exist_ok=True)
+        index_path = os.path.join(proj_dir, "index.html")
+        if not os.path.exists(index_path):
+            from backend.projects.manager import create_project
+            create_project(project_id=project_id, title=proj_row.get("title") or project_id, uid=uid)
+
+        yield {
+            "event": "step",
+            "phase": "plan",
+            "title": f"Running {cli_id.title()} CLI",
+            "detail": f"Applying focused edit in {os.path.basename(proj_dir)}/index.html...",
+        }
+
+        focused_prompt = (
+            f"You are editing the KINO HyperFrames project in `{proj_dir}`. "
+            f"Read `assets/manifest.json`, `HYPERFRAMES_RULES.md`, and `index.html`. "
+            f"Apply ONLY this requested edit to `index.html`, keeping existing assets and timing intact unless asked to change them. "
+            f"User request: {prompt}"
+        )
+        args = build_agent_args(cli_id, focused_prompt)
+        proc = await asyncio.create_subprocess_exec(
+            resolved_bin,
+            *args,
+            cwd=proj_dir,
+            env=aug_env,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+        _ACTIVE_AGENT_PROCS[project_id] = proc
+        cli_logs: List[str] = []
+        try:
+            assert proc.stdout is not None
+            async for raw_line in proc.stdout:
+                line = raw_line.decode("utf-8", errors="replace").rstrip()
+                if line:
+                    cli_logs.append(line)
+                    yield {"event": "log", "text": line}
+            rc = await proc.wait()
+        finally:
+            _ACTIVE_AGENT_PROCS.pop(project_id, None)
+
+        if rc != 0:
+            tail = "\n".join(cli_logs[-6:]) if cli_logs else f"Exit code {rc}"
+            err_msg = f"{cli_id} CLI failed (exit {rc}): {tail}"
+            append_chat_message(uid, project_id, "assistant", err_msg)
+            yield {"event": "pipeline_error", "error": err_msg, "suggested_action": "switch_agent"}
+            return
+
+        # Verify with npx hyperframes check & create Git checkpoint
+        yield {"event": "step", "phase": "verify", "title": "Verifying HyperFrames contract", "detail": "Running npx hyperframes check..."}
+        npx_bin = shutil.which("npx", path=aug_env.get("PATH", "")) or "npx"
+        chk = await asyncio.to_thread(
+            subprocess.run,
+            [npx_bin, "hyperframes", "check", proj_dir],
+            cwd=proj_dir,
+            env=aug_env,
+            capture_output=True,
+            text=True,
+            timeout=45,
+        )
+        commit_hash = create_git_checkpoint(project_id, f"agent({cli_id}): {prompt[:48]}", uid=uid)
+
+        # Parse updated index.html into timeline
+        from backend.hyperframes.parser import parse_html_to_timeline_dict
+        html_txt = Path(index_path).read_text(encoding="utf-8") if os.path.exists(index_path) else ""
+        parsed_tl = parse_html_to_timeline_dict(
+            html_txt,
+            project_id,
+            title=proj_row.get("title") or project_id,
+            width=int(proj_row.get("width") or 1920),
+            height=int(proj_row.get("height") or 1080),
+            fps=int(proj_row.get("fps") or 30),
+            aspect_ratio=proj_row.get("aspect_ratio") or "16:9",
+        )
+        # Preserve existing T0-T3 clips if index.html had fewer or merge cleanly
+        if parsed_tl.get("clips"):
+            updated_timeline = parsed_tl
+        else:
+            updated_timeline = timeline
+
+        explanation = f"Applied via {cli_id.title()} CLI ({'0 errors' if chk.returncode == 0 else 'check warning'}). Commit {commit_hash[:7] if commit_hash else 'saved'}."
+        save_timeline_with_revision(uid, project_id, updated_timeline, label=explanation[:64], record_revision=True)
+        append_chat_message(uid, project_id, "assistant", explanation)
+        rev_counts = get_revision_counts(uid, project_id)
+        updated_assets = list_project_assets(uid, project_id)
+        yield {
+            "event": "workspace_updated",
+            "project_id": project_id,
+            "timeline": updated_timeline,
+            "assets": updated_assets,
+            "commit_hash": commit_hash,
+        }
+        yield {
+            "event": "pipeline_complete",
+            "success": True,
+            "project_id": project_id,
+            "explanation": explanation,
+            "timeline": updated_timeline,
+            "assets": updated_assets,
+            "chat_messages": list_chat_messages(uid, project_id),
+            "commit_hash": commit_hash,
+            **rev_counts,
+            "message": explanation,
+        }
+        return
+
+    # ── Branch B: Planner (Gemini API / Ollama / Explicit Rules) ──
+    tools_summary = "\n".join(
+        f"- {t['name']} ({t['role']}): {t['description']} | params: {', '.join(t['parameters'].keys())}"
+        for t in skill_ctx.get("tools", [])
+    )
+    transcript_text = ""
+    if transcript_data and transcript_data.get("segments"):
+        transcript_text = "\nTIMESTAMPED TRANSCRIPT:\n" + "\n".join(
+            f"[{s['start']}s - {s['end']}s] {s['text']}" for s in transcript_data["segments"][:60]
+        )
+    sys_prompt = (
+        "You are KINO's AI Video Director (the Brain). Plan edits using ONLY real probed telemetry, "
+        "timestamped transcripts, and contract-backed ffmpeg-skill tools.\n"
+        f"ACTIVE ASSET: {source_asset or 'none'}\n"
+        f"PROBE TELEMETRY: {json.dumps(probe_data or {})}\n"
+        f"{transcript_text}\n"
+        f"TIMELINE: duration={timeline.get('duration')}s, aspect={timeline.get('aspectRatio')}, clips={len(clips)}\n"
+        f"AVAILABLE TOOLS:\n{tools_summary}\n\n"
+        "Return STRICT JSON ONLY:\n"
+        '{"explanation": "short summary", "ffmpeg_steps": [{"tool": "name", "args": {}, "reason": "..."}], '
+        '"timeline_mutations": [{"start": 0.0, "end": 3.0, "text": "editable T0 caption", "style": {"fontSize": 36, "color": "#F3F4F6"}}]}'
+    )
+
+    plan: Optional[Dict[str, Any]] = None
+    if engine in ("gemini", "api:gemini"):
+        if not api_key.strip():
+            err_msg = "Google Gemini API key is not configured. Add a key in AI Keys or switch to a Local CLI agent."
+            append_chat_message(uid, project_id, "assistant", err_msg)
+            yield {"event": "pipeline_error", "error": err_msg, "suggested_action": "open_settings"}
+            return
+        g_res = await _call_gemini_planner(prompt, sys_prompt, api_key, active_model)
+        if not g_res.get("ok"):
+            err_msg = g_res.get("error") or "Gemini planning failed"
+            append_chat_message(uid, project_id, "assistant", err_msg)
+            yield {"event": "pipeline_error", "error": err_msg, "suggested_action": "open_settings"}
+            return
+        plan = g_res["plan"]
+    elif engine == "ollama":
+        ollama_model = get_setting(uid, "ollama_model", "qwen2.5-coder:14b") or "qwen2.5-coder:14b"
+        o_res = await _call_ollama_planner(prompt, sys_prompt, model=ollama_model)
+        if not o_res.get("ok"):
+            err_msg = o_res.get("error") or "Ollama planning failed"
+            append_chat_message(uid, project_id, "assistant", err_msg)
+            yield {"event": "pipeline_error", "error": err_msg, "suggested_action": "switch_agent"}
+            return
+        plan = o_res["plan"]
+    else:
+        # Media-skill deterministic planner (for explicit `rules` or CLI media-skill routing)
         plan = _fallback_deterministic_plan(prompt, timeline, source_asset, transcript_data)
 
     ffmpeg_steps = plan.get("ffmpeg_steps") or []
@@ -444,6 +809,12 @@ async def execute_agent_stream(
     updated_assets = list_project_assets(uid, project_id)
     chat_msgs = list_chat_messages(uid, project_id)
 
+    yield {
+        "event": "workspace_updated",
+        "project_id": project_id,
+        "timeline": updated_timeline,
+        "assets": updated_assets,
+    }
     yield {
         "event": "pipeline_complete",
         "success": True,

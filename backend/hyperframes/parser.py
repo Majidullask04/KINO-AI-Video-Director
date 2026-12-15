@@ -115,6 +115,52 @@ def parse_composition_html(html_content: str) -> List[Dict[str, Any]]:
     decisions.sort(key=lambda d: (d["source_in_sec"], d["track_index"]))
     return decisions
 
+
+def parse_html_to_timeline_dict(
+    html_content: str,
+    project_id: str,
+    title: str = "",
+    width: int = 1920,
+    height: int = 1080,
+    fps: int = 30,
+    aspect_ratio: str = "16:9",
+) -> Dict[str, Any]:
+    """Parses index.html into a frontend-compatible TimelineProjectState dictionary."""
+    decisions = parse_composition_html(html_content)
+    clips: List[Dict[str, Any]] = []
+    max_end = 0.0
+    for d in decisions:
+        st = float(d.get("source_in_sec") or 0.0)
+        dur = float(d.get("duration") or 3.0)
+        max_end = max(max_end, st + dur)
+        track_idx = int(d.get("track_index") or 1)
+        kind = d.get("track_kind") or "video"
+        clip_type = "audio" if (kind == "audio" or track_idx == 3) else ("text" if (kind == "text" or track_idx == 0) else "video")
+        clips.append({
+            "id": d.get("clip_id") or d.get("decision_id"),
+            "name": d.get("narrative_beat") or d.get("source_asset") or "Clip",
+            "type": clip_type,
+            "start": st,
+            "duration": dur,
+            "trimStart": 0,
+            "trimEnd": 0,
+            "trackIndex": track_idx,
+            "sourceAsset": d.get("source_asset"),
+            "text": d.get("narrative_beat") if clip_type == "text" else None,
+            "transform": {"x": 0, "y": 0, "width": 100, "height": 100, "scale": 1, "rotation": 0, "opacity": 1},
+            "audio": {"volume": 100, "muted": False, "fadeIn": 0, "fadeOut": 0, "speed": 1},
+        })
+    return {
+        "projectId": project_id,
+        "title": title or project_id,
+        "width": width,
+        "height": height,
+        "fps": fps,
+        "aspectRatio": aspect_ratio,
+        "duration": round(max(12.0, max_end), 2),
+        "clips": clips,
+    }
+
 def get_project_decisions(project_id: str) -> List[Dict[str, Any]]:
     """Reads index.html for project_id and parses all clips."""
     index_path = os.path.join(find_project_dir(project_id), "index.html")

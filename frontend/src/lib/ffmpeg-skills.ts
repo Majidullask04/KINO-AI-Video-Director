@@ -44,11 +44,22 @@ export interface SkillLogEvent {
     | "step_error"
     | "pipeline_error"
     | "pipeline_cancelled"
-    | "pipeline_complete";
+    | "pipeline_complete"
+    | "step"
+    | "log"
+    | "needs_asset"
+    | "workspace_updated";
   job_id?: string;
-  phase?: "probe" | "edit" | "check" | "verify";
+  phase?: "probe" | "edit" | "check" | "verify" | "inspect" | "plan" | "execute" | "sync";
   step_index?: number;
   tool?: string;
+  title?: string;
+  detail?: string;
+  text?: string;
+  asset_type?: string;
+  options?: string[];
+  commit_hash?: string;
+  suggested_action?: string;
   args?: Record<string, any>;
   success?: boolean;
   output_file?: string;
@@ -362,17 +373,29 @@ export async function executeAgentStream(
   projectId: string,
   prompt: string,
   selectedClipId: string | null | undefined,
-  engine: "gemini" | "cli",
+  engine: string,
   onEvent: (evt: SkillLogEvent) => void
 ): Promise<SkillLogEvent | null> {
-  const res = await authFetch(`${API_BASE}/api/agent/execute`, {
+  const normalizedEngine = engine.startsWith("cli:")
+    ? engine.slice(4)
+    : engine.startsWith("api:")
+      ? engine.slice(4)
+      : engine;
+  let apiKey: string | undefined;
+  try {
+    apiKey = localStorage.getItem("kino_gemini_api_key") || undefined;
+  } catch {
+    apiKey = undefined;
+  }
+  const res = await authFetch(`${API_BASE}/api/agent/run`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       project_id: projectId,
       prompt,
       selected_clip_id: selectedClipId || null,
-      engine,
+      engine: normalizedEngine,
+      ...(apiKey ? { api_key: apiKey } : {}),
     }),
   });
   return _readSsePipeline(res, onEvent);
@@ -551,4 +574,31 @@ export async function ingestUrlStream(
     }
   }
   return finalEvt;
+}
+
+export async function generateAmbientBedApi(
+  projectId: string,
+  duration = 12.0
+): Promise<{ asset: any; timeline: TimelineProjectState }> {
+  const res = await authFetch(`${API_BASE}/api/agent/generate-ambient-bed`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ project_id: projectId, duration }),
+  });
+  if (!res.ok) {
+    throw new Error(await res.text());
+  }
+  const data = await res.json();
+  return {
+    asset: data.asset || { filename: data.filename, url: data.url },
+    timeline: data.timeline,
+  };
+}
+
+export async function cancelAgentExecutionApi(projectId: string): Promise<void> {
+  await authFetch(`${API_BASE}/api/agent/cancel`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ project_id: projectId }),
+  });
 }

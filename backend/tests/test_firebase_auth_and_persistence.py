@@ -260,3 +260,46 @@ def test_temp_cleanup_and_transcribe_endpoint(fake_firebase, monkeypatch):
     assert body["segments"][0]["text"] == "Hello KINO"
     assert (assets_dir / "raw_clip.transcript.json").is_file()
     assert (assets_dir / "raw_clip.srt").is_file()
+
+
+def test_unified_agent_missing_audio_guard_and_no_silent_fallback(fake_firebase):
+    from backend.main import app
+
+    client = TestClient(app)
+    headers = {"Authorization": "Bearer token-alice"}
+
+    # Create empty project (no audio files)
+    r_proj = client.post("/api/projects", headers=headers, json={"title": "Audio Guard Test"})
+    assert r_proj.status_code == 200
+    pid = r_proj.json()["project"]["id"]
+
+    # 1. "add music" with zero audio assets must emit `needs_asset`, never a fake text clip
+    r_music = client.post(
+        "/api/agent/execute",
+        headers=headers,
+        json={"project_id": pid, "prompt": "add music", "engine": "cli:opencode"},
+    )
+    assert r_music.status_code == 200
+    assert '"event": "needs_asset"' in r_music.text
+    assert '"asset_type": "audio"' in r_music.text
+
+    # 2. Uninstalled CLI agent must emit `pipeline_error`, never silently fall back to rules
+    r_cli = client.post(
+        "/api/agent/execute",
+        headers=headers,
+        json={"project_id": pid, "prompt": "add bold title", "engine": "cli:nonexistent_cli_xyz"},
+    )
+    assert r_cli.status_code == 200
+    assert '"event": "pipeline_error"' in r_cli.text
+    assert "not installed" in r_cli.text
+
+    # 3. Generate ambient synth bed and verify it mounts onto T3 Master Audio
+    r_bed = client.post(
+        "/api/agent/generate-ambient-bed",
+        headers=headers,
+        json={"project_id": pid, "duration": 4.0},
+    )
+    assert r_bed.status_code == 200
+    bed_data = r_bed.json()
+    assert bed_data["asset"]["filename"].startswith("ambient_bed_")
+    assert any(c.get("trackIndex") == 3 for c in bed_data["timeline"]["clips"])

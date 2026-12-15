@@ -32,17 +32,16 @@
     ],
     "extraResources": [
       {
-        "from": "../backend",
-        "to": "backend",
-        "filter": [
-          "**/*",
-          "!venv/**",
-          "!__pycache__/**",
-          "!**/*.pyc",
-          "!data/**",
-          "!.env",
-          "!firebase-service-account.json"
-        ]
+        "from": "../server/dist",
+        "to": "server/dist"
+      },
+      {
+        "from": "../server/node_modules",
+        "to": "server/node_modules"
+      },
+      {
+        "from": "../server/package.json",
+        "to": "server/package.json"
       },
       {
         "from": "../frontend/out",
@@ -51,10 +50,6 @@
       {
         "from": "../bin",
         "to": "bin"
-      },
-      {
-        "from": "resources/backend-bin",
-        "to": "backend-bin"
       }
     ],
     "win": {

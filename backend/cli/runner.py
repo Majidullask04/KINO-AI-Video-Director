@@ -621,6 +621,16 @@ def build_agent_args(agent_id: str, prompt: str) -> List[str]:
 
 
 def get_available_agents() -> List[Dict[str, Any]]:
-    """Returns the list of agent profiles with local installation status."""
-    return AGENT_PROFILES
+    """Returns the list of agent profiles with live local installation status."""
+    path_env = get_augmented_env().get("PATH", "")
+    out: List[Dict[str, Any]] = []
+    for prof in AGENT_PROFILES:
+        item = dict(prof)
+        cmd = item.get("command", "")
+        if cmd == "sh":
+            item["available"] = True
+        else:
+            item["available"] = shutil.which(cmd, path=path_env) is not None
+        out.append(item)
+    return out
 

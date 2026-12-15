@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Project } from "@/types";
 import { getBackendUrl, getBackendWsUrl, getBackendHostLabel } from "@/utils/media";
+import { useAgentStore, getCliIdFromEngine, EngineId } from "@/lib/agent-store";
 
 interface CliTerminalDrawerProps {
   activeProject: Project | null;
@@ -58,9 +59,29 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
   onCheckpointCreated,
   onWorkspaceUpdated,
 }) => {
+  const storeEngine = useAgentStore((s) => s.selectedEngine);
+  const setStoreEngine = useAgentStore((s) => s.setSelectedEngine);
   const [drawerMode, setDrawerMode] = useState<"plan" | "command">("plan");
-  const [selectedPlan, setSelectedPlan] = useState<string>("full_production");
-  const [selectedAgent, setSelectedAgent] = useState<string>("claude");
+  const [selectedPlan, setSelectedPlan] = useState<string>("quick_edit");
+  const [selectedAgent, setSelectedAgent] = useState<string>(() => getCliIdFromEngine(storeEngine) || "opencode");
+  const [showRawLogs, setShowRawLogs] = useState<boolean>(true);
+  const [elapsedSec, setElapsedSec] = useState<number>(0);
+
+  useEffect(() => {
+    const cliId = getCliIdFromEngine(storeEngine);
+    if (cliId) setSelectedAgent(cliId);
+  }, [storeEngine]);
+
+  const [isRunning, setIsRunning] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!isRunning) {
+      setElapsedSec(0);
+      return;
+    }
+    const id = setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, [isRunning]);
   const [briefInput, setBriefInput] = useState<string>(
     "High-energy product reveal with kinetic typography and smooth GSAP zooms"
   );
@@ -69,7 +90,6 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
     "KINO local host CLI & autonomous agent engine initialized.",
     "Ready for workflows.",
   ]);
-  const [isRunning, setIsRunning] = useState<boolean>(false);
   const [connectionState, setConnectionState] = useState<ConnectionState>("connecting");
   const [activeStageIndex, setActiveStageIndex] = useState<number>(-1);
   const [stages, setStages] = useState<PlanStage[]>([
@@ -447,6 +467,7 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
                   disabled={isRunning}
                   className="ui-input h-7 min-w-0 flex-1 text-[10px]"
                 >
+                  <option value="quick_edit">Quick Edit (Single-Turn)</option>
                   <option value="full_production">Full video production</option>
                   <option value="kinetic_typography">Kinetic typography</option>
                   <option value="social_vertical">Social 9:16 reflow</option>
@@ -456,13 +477,19 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
                 <span className="ui-label mb-0 shrink-0">Agent</span>
                 <select
                   value={selectedAgent}
-                  onChange={(e) => setSelectedAgent(e.target.value)}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setSelectedAgent(id);
+                    if (id !== "custom") {
+                      setStoreEngine(`cli:${id}` as EngineId);
+                    }
+                  }}
                   disabled={isRunning}
                   className="ui-input h-7 min-w-0 flex-1 text-[10px] text-accent"
                 >
+                  <option value="opencode">OpenCode</option>
                   <option value="claude">Claude Code</option>
                   <option value="gemini">Gemini CLI</option>
-                  <option value="opencode">OpenCode</option>
                   <option value="codex">Codex CLI</option>
                   <option value="custom">Shell script</option>
                 </select>
@@ -510,7 +537,35 @@ export const CliTerminalDrawer: React.FC<CliTerminalDrawerProps> = ({
           ref={logContainerRef}
           className="num min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap bg-paper px-3.5 py-3 text-[10.5px] leading-5"
         >
-          {logs.length === 0 ? (
+          {/* Current Action Banner + Raw Logs Toggle */}
+          <div className="mb-2 flex items-center justify-between rounded border border-white/[0.08] bg-[#101318] px-2.5 py-1.5 font-sans text-[11px]">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${isRunning ? "bg-[#10B981]" : "bg-zinc-500"}`} />
+              <span className="truncate text-[#F3F4F6]">
+                {isRunning
+                  ? `${selectedAgent} is editing workspace…`
+                  : logs.length > 0
+                  ? "Ready · Last run finished"
+                  : "Idle · Ready for Quick Edit or Full Production"}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {isRunning && (
+                <span className="font-mono text-[10px] text-[#9CA3AF] tabular-nums">
+                  {String(Math.floor(elapsedSec / 60)).padStart(2, "0")}:{String(elapsedSec % 60).padStart(2, "0")}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowRawLogs((v) => !v)}
+                className="text-[10px] text-[#9CA3AF] hover:text-[#F3F4F6]"
+              >
+                {showRawLogs ? "Hide raw logs" : "Show raw logs"}
+              </button>
+            </div>
+          </div>
+
+          {!showRawLogs ? null : logs.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
               <Layers size={18} className="text-faint" />
               <p className="font-sans text-[11px] text-muted">Terminal is clear. Run a plan or command.</p>

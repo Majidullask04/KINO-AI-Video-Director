@@ -167,6 +167,8 @@ function getAugmentedEnv(): NodeJS.ProcessEnv {
     KINO_BACKEND_HOST: BACKEND_HOST,
     KINO_BACKEND_PORT: String(BACKEND_PORT),
     KINO_BACKEND_URL: BACKEND_BASE_URL,
+    KINO_SERVER_HOST: BACKEND_HOST,
+    KINO_SERVER_PORT: String(BACKEND_PORT),
     ...runtimeConfig,
   };
 }
@@ -180,111 +182,59 @@ interface BackendLaunchSpec {
   args: string[];
   cwd: string;
   source: string;
-  kind: "frozen" | "python";
-}
-
-function asarSafe(candidate: string): string {
-  return candidate.replace(`${path.sep}app.asar${path.sep}`, `${path.sep}app.asar.unpacked${path.sep}`);
-}
-
-/** Paths of the PyInstaller `--onedir` backend shipped via extraResources. */
-function bundledBackendCandidates(): string[] {
-  const roots = [process.resourcesPath, path.join(__dirname, "..", "..", "desktop", "resources")];
-  const exeName = IS_WINDOWS ? "kino-backend.exe" : "kino-backend";
-  const out: string[] = [];
-  for (const root of roots) {
-    const base = path.join(root, "backend-bin");
-    out.push(
-      asarSafe(path.join(base, "kino-backend", exeName)),
-      asarSafe(path.join(base, exeName))
-    );
-  }
-  return out;
-}
-
-/** Relocatable venv shipped inside the app (fallback when PyInstaller output is absent). */
-function bundledVenvCandidates(): string[] {
-  const roots = [process.resourcesPath, path.join(__dirname, "..", "..", "desktop", "resources")];
-  const venvPy = IS_WINDOWS
-    ? path.join("venv", "Scripts", "python.exe")
-    : path.join("venv", "bin", "python");
-  const out: string[] = [];
-  for (const root of roots) {
-    out.push(asarSafe(path.join(root, "backend-bin", venvPy)));
-    out.push(asarSafe(path.join(root, "backend", venvPy)));
-  }
-  return out;
-}
-
-/** Developer machine venv: never used when packaged, but preferred in dev. */
-function devVenvCandidates(): string[] {
-  const repoRoot = getResourceRoot();
-  const candidates = IS_WINDOWS
-    ? [
-        path.join(repoRoot, "backend", "venv", "Scripts", "python.exe"),
-        path.join(repoRoot, "backend", ".venv", "Scripts", "python.exe"),
-      ]
-    : [
-        path.join(repoRoot, "backend", "venv", "bin", "python"),
-        path.join(repoRoot, "backend", "venv", "bin", "python3"),
-        path.join(repoRoot, "backend", ".venv", "bin", "python"),
-      ];
-  return candidates;
+  kind: "node" | "electron-node";
+  extraEnv?: Record<string, string>;
 }
 
 function resolveBackendLaunch(): BackendLaunchSpec {
-  const repoRoot = getResourceRoot();
+  const resourceRoot = getResourceRoot();
+  const serverDir = app.isPackaged
+    ? path.join(process.resourcesPath, "server")
+    : path.join(resourceRoot, "server");
+
+  const distEntry = path.join(serverDir, "dist", "index.js");
+  const srcEntry = path.join(serverDir, "src", "index.ts");
 
   if (app.isPackaged) {
-    for (const candidate of bundledBackendCandidates()) {
-      if (fs.existsSync(candidate)) {
-        return {
-          command: candidate,
-          args: [],
-          cwd: app.getPath("userData"),
-          source: `bundled backend binary (${candidate})`,
-          kind: "frozen",
-        };
-      }
+    if (!fs.existsSync(distEntry)) {
+      throw new Error(
+        `No bundled HyperFrames server found at ${distEntry}. Run \`npm --prefix server run build\` before packaging.`
+      );
     }
-    for (const candidate of bundledVenvCandidates()) {
-      if (fs.existsSync(candidate)) {
-        return {
-          command: candidate,
-          args: ["-m", "uvicorn", "backend.main:app", "--host", BACKEND_HOST, "--port", String(BACKEND_PORT)],
-          cwd: app.getPath("userData"),
-          source: `bundled python runtime (${candidate})`,
-          kind: "python",
-        };
-      }
-    }
-    throw new Error(
-      "No bundled backend runtime found. Expected desktop/resources/backend-bin/kino-backend " +
-        "(run `npm run bundle:backend` before packaging)."
-    );
+    return {
+      command: process.execPath,
+      args: [distEntry],
+      cwd: serverDir,
+      source: `bundled Node server (${distEntry})`,
+      kind: "electron-node",
+      extraEnv: { ELECTRON_RUN_AS_NODE: "1" },
+    };
   }
 
-  // Dev: prefer the project venv over any system interpreter.
-  for (const candidate of devVenvCandidates()) {
-    if (fs.existsSync(candidate)) {
+  if (fs.existsSync(srcEntry)) {
+    const tsxBin = path.join(serverDir, "node_modules", ".bin", IS_WINDOWS ? "tsx.cmd" : "tsx");
+    if (fs.existsSync(tsxBin)) {
       return {
-        command: candidate,
-        args: ["-m", "uvicorn", "backend.main:app", "--host", BACKEND_HOST, "--port", String(BACKEND_PORT)],
-        cwd: repoRoot,
-        source: `dev venv (${candidate})`,
-        kind: "python",
+        command: tsxBin,
+        args: [srcEntry],
+        cwd: serverDir,
+        source: `dev tsx server (${srcEntry})`,
+        kind: "node",
       };
     }
   }
 
-  const fallback = IS_WINDOWS ? "python" : "python3";
-  return {
-    command: fallback,
-    args: ["-m", "uvicorn", "backend.main:app", "--host", BACKEND_HOST, "--port", String(BACKEND_PORT)],
-    cwd: repoRoot,
-    source: `system interpreter (${fallback})`,
-    kind: "python",
-  };
+  if (fs.existsSync(distEntry)) {
+    return {
+      command: "node",
+      args: [distEntry],
+      cwd: serverDir,
+      source: `dev Node server (${distEntry})`,
+      kind: "node",
+    };
+  }
+
+  throw new Error(`HyperFrames server entry not found in ${serverDir}`);
 }
 
 /* ------------------------------------------------------------------ */
@@ -346,11 +296,11 @@ async function startBackend(): Promise<void> {
   }
 
   const spec = resolveBackendLaunch();
-  const env = getAugmentedEnv();
+  const env = { ...getAugmentedEnv(), ...(spec.extraEnv || {}) };
   backendStderrTail = [];
   backendExit = null;
 
-  console.log(`[desktop] Spawning FastAPI backend via ${spec.source}`);
+  console.log(`[desktop] Spawning HyperFrames server via ${spec.source}`);
   console.log(`[desktop] cwd=${spec.cwd}`);
 
   const child = spawn(spec.command, spec.args, {
@@ -362,12 +312,12 @@ async function startBackend(): Promise<void> {
   backendProcess = child;
 
   child.stdout?.on("data", (chunk) => {
-    process.stdout.write(`[fastapi] ${chunk.toString()}`);
+    process.stdout.write(`[kino-server] ${chunk.toString()}`);
   });
   child.stderr?.on("data", (chunk) => {
     const text = chunk.toString();
     rememberStderr(text);
-    process.stderr.write(`[fastapi] ${text}`);
+    process.stderr.write(`[kino-server] ${text}`);
   });
   child.on("error", (err) => {
     rememberStderr(`[spawn error] ${err.message}`);

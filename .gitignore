@@ -19,6 +19,8 @@ frontend/build/
 desktop/node_modules/
 desktop/dist/
 desktop/dist-electron/
+server/node_modules/
+server/dist/
 .DS_Store
 *.pem
 

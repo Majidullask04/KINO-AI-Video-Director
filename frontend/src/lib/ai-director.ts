@@ -17,6 +17,9 @@ import {
   TranscriptResult,
 } from "./ffmpeg-skills";
 
+import { useAgentStore, EngineId } from "./agent-store";
+import { getApiBase } from "@/utils/media";
+
 export interface ByokSettings {
   provider: "gemini" | "openai" | "anthropic" | "groq" | "openrouter" | "local_cli";
   apiKey: string;
@@ -29,11 +32,20 @@ export interface AiActionResult {
   updatedTimeline: TimelineProjectState;
   logMessage: string;
   actionsTaken: Array<{ type: string; description: string }>;
-  source: "local_cli" | "byok_api" | "builtin_rule" | "ffmpeg_skill" | "unified_agent";
+  source: "local_cli" | "byok_api" | "builtin_rule" | "ffmpeg_skill" | "unified_agent" | "error" | "needs_asset";
   previousTimeline?: TimelineProjectState;
   skillEvents?: SkillLogEvent[];
   verifiedAsset?: any;
   contactSheetUrl?: string;
+  errorDetail?: string;
+  suggestedAction?: string;
+  commitHash?: string;
+  needsAsset?: {
+    asset_type: string;
+    title: string;
+    message: string;
+    options: string[];
+  };
 }
 
 const BYOK_STORAGE_KEY = "kino_byok_settings";
@@ -329,44 +341,112 @@ export async function executeAiDirective(
   prompt: string,
   currentTimeline: TimelineProjectState,
   onSkillEvent?: (evt: SkillLogEvent) => void,
-  selectedClipId?: string | null
+  selectedClipId?: string | null,
+  engineOverride?: EngineId
 ): Promise<AiActionResult> {
   const byok = getByokSettings();
+  const activeEngine: EngineId = engineOverride || useAgentStore.getState().selectedEngine;
+
+  // Explicit Offline Rules opt-in ONLY
+  if (activeEngine === "rules") {
+    const ruleResult = executeBuiltinRule(prompt, currentTimeline);
+    return {
+      updatedTimeline: ruleResult.timeline,
+      logMessage: ruleResult.message,
+      actionsTaken: ruleResult.actionsTaken,
+      source: "builtin_rule",
+      previousTimeline: currentTimeline,
+    };
+  }
+
   const isOnline = await checkBackendAvailability();
 
-  // ── Primary Path: Unified Backend Brain + Hands (POST /api/agent/execute SSE) ──
-  if (isOnline) {
+  // ── Unified Backend Brain + Hands (CLI Agents, Ollama, Gemini API) ──
+  if (
+    isOnline &&
+    (activeEngine.startsWith("cli:") || activeEngine === "ollama" || activeEngine === "api:gemini")
+  ) {
     const events: SkillLogEvent[] = [];
-    const engine = byok.provider === "local_cli" ? "cli" : "gemini";
-    const finalEvt = await executeAgentStream(
-      projectId,
-      prompt,
-      selectedClipId,
-      engine,
-      (evt) => {
-        events.push(evt);
-        onSkillEvent?.(evt);
-      }
-    );
+    let finalEvt: SkillLogEvent | null = null;
+    try {
+      finalEvt = await executeAgentStream(
+        projectId,
+        prompt,
+        selectedClipId,
+        activeEngine,
+        (evt) => {
+          events.push(evt);
+          onSkillEvent?.(evt);
+        }
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Agent request failed";
+      return {
+        updatedTimeline: currentTimeline,
+        logMessage: msg,
+        actionsTaken: [],
+        source: "error",
+        errorDetail: msg,
+        suggestedAction: "switch_agent",
+        skillEvents: events,
+      };
+    }
+
+    if (finalEvt?.event === "needs_asset") {
+      return {
+        updatedTimeline: currentTimeline,
+        logMessage: finalEvt.message || "Audio asset required.",
+        actionsTaken: [],
+        source: "needs_asset",
+        skillEvents: events,
+        needsAsset: {
+          asset_type: finalEvt.asset_type || "audio",
+          title: finalEvt.title || "Missing audio track",
+          message: finalEvt.message || "Import or generate an audio track.",
+          options: finalEvt.options || ["import_file", "import_url", "generate_ambient_bed"],
+        },
+      };
+    }
 
     if (finalEvt?.event === "pipeline_complete" && finalEvt.timeline) {
       return {
         updatedTimeline: finalEvt.timeline,
         logMessage: finalEvt.explanation || finalEvt.message || "AI Director applied edits.",
         actionsTaken: events
-          .filter((e) => e.event === "step_complete" && e.message)
-          .map((e) => ({ type: e.tool || "skill", description: e.message! })),
-        source: "unified_agent",
+          .filter((e) => (e.event === "step_complete" || e.event === "step") && (e.message || e.title))
+          .map((e) => ({ type: e.tool || e.phase || "skill", description: e.message || e.title || "" })),
+        source: activeEngine.startsWith("cli:") ? "local_cli" : "unified_agent",
         previousTimeline: currentTimeline,
         skillEvents: events,
         verifiedAsset: finalEvt.output_asset,
         contactSheetUrl: finalEvt.contact_sheet_url,
+        commitHash: finalEvt.commit_hash,
       };
     }
 
-    if (finalEvt?.event === "pipeline_error") {
-      throw new Error(finalEvt.error || "Agent pipeline failed");
+    if (finalEvt?.event === "pipeline_error" || finalEvt?.event === "pipeline_cancelled") {
+      const errMsg = finalEvt.error || finalEvt.message || "Agent execution failed";
+      return {
+        updatedTimeline: currentTimeline,
+        logMessage: errMsg,
+        actionsTaken: [],
+        source: "error",
+        errorDetail: errMsg,
+        suggestedAction: finalEvt.suggested_action || "switch_agent",
+        skillEvents: events,
+      };
     }
+  }
+
+  if (!isOnline && (activeEngine.startsWith("cli:") || activeEngine === "ollama")) {
+    return {
+      updatedTimeline: currentTimeline,
+      logMessage: "Local backend worker is offline. Start FastAPI on port 8001 to run Local CLI or Ollama agents.",
+      actionsTaken: [],
+      source: "error",
+      errorDetail: "Local FastAPI backend (127.0.0.1:8001) is unreachable.",
+      suggestedAction: "open_doctor",
+    };
   }
 
   const skillContext = isOnline ? await fetchSkillToolsContext() : null;
@@ -472,86 +552,27 @@ export async function executeAiDirective(
         source: "byok_api",
         previousTimeline: currentTimeline,
       };
-    } catch (e: any) {
-      console.warn("BYOK API call failed, falling back to built-in rules:", e);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Cloud API request failed";
+      return {
+        updatedTimeline: currentTimeline,
+        logMessage: msg,
+        actionsTaken: [],
+        source: "error",
+        errorDetail: msg,
+        suggestedAction: "open_settings",
+      };
     }
   }
 
-  // ── Path 2: Local CLI Bridge (If online and configured) ──
-  if (isOnline && byok.provider === "local_cli") {
-    try {
-      const res = await authFetch(`${API_BASE}/api/cli/agent/plan`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          project_id: projectId,
-          agent_id: "claude",
-          prompt,
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        return {
-          updatedTimeline: currentTimeline,
-          logMessage: data.stdout || "Local agent modified composition on disk.",
-          actionsTaken: [{ type: "cli_plan", description: "Executed CLI agent plan" }],
-          source: "local_cli",
-          previousTimeline: currentTimeline,
-        };
-      }
-    } catch (e) {
-      console.warn("Local CLI agent execution failed, falling back:", e);
-    }
-  }
-
-  // ── Path 2.5: Zero-Key Local FFmpeg-Skill Intent Router (When Backend Online) ──
-  if (isOnline) {
-    const localPipeline = inferLocalSkillPipeline(prompt);
-    if (localPipeline) {
-      const primaryVideo = currentTimeline.clips.find((c) => c.type === "video" && c.sourceAsset);
-      if (primaryVideo?.sourceAsset) {
-        const events: SkillLogEvent[] = [];
-        const finalEvt = await runSkillPipelineStream(
-          projectId,
-          localPipeline.steps,
-          primaryVideo.sourceAsset,
-          localPipeline.verifyPlatform,
-          (evt) => {
-            events.push(evt);
-            onSkillEvent?.(evt);
-          }
-        );
-        if (finalEvt?.event === "pipeline_complete" && finalEvt.output_asset) {
-          const syncedTimeline = applyVerifiedAssetToTimeline(
-            currentTimeline,
-            finalEvt.output_asset,
-            primaryVideo.id
-          );
-          return {
-            updatedTimeline: syncedTimeline,
-            logMessage: finalEvt.message || "Executed local ffmpeg-skill pipeline.",
-            actionsTaken: localPipeline.steps.map((s) => ({
-              type: `ffmpeg_${s.tool}`,
-              description: `Executed ${s.tool}.py -> ${finalEvt.output_file}`,
-            })),
-            source: "ffmpeg_skill",
-            previousTimeline: currentTimeline,
-            skillEvents: events,
-            verifiedAsset: finalEvt.output_asset,
-          };
-        }
-      }
-    }
-  }
-
-  // ── Path 3: Free Built-In Rules Engine (100% Free / Zero Key) ──
-  const ruleResult = executeBuiltinRule(prompt, currentTimeline);
+  // Never silently fall back to executeBuiltinRule for API/CLI engines
   return {
-    updatedTimeline: ruleResult.timeline,
-    logMessage: ruleResult.message,
-    actionsTaken: ruleResult.actionsTaken,
-    source: "builtin_rule",
-    previousTimeline: currentTimeline,
+    updatedTimeline: currentTimeline,
+    logMessage: `Engine '${activeEngine}' requires an API key or online backend. Add a key in AI Keys or switch to an installed Local CLI agent.`,
+    actionsTaken: [],
+    source: "error",
+    errorDetail: "Missing API key or backend connection for the selected engine.",
+    suggestedAction: "open_settings",
   };
 }
 

@@ -336,7 +336,8 @@ def get_project_composition(project_id: str) -> Dict[str, Any]:
     If the project files exist on disk, returns their exact contents.
     Otherwise, builds a standard starting composition and saves it to disk.
     """
-    proj_dir = get_project_dir(project_id)
+    from backend.projects.manager import find_project_dir
+    proj_dir = find_project_dir(project_id)
     index_html_path = os.path.join(proj_dir, "index.html")
     meta_json_path = os.path.join(proj_dir, "meta.json")
 
@@ -357,18 +358,26 @@ def get_project_composition(project_id: str) -> Dict[str, Any]:
         try:
             with open(index_html_path, "r", encoding="utf-8") as f:
                 html_content = f.read()
+            from backend.hyperframes.parser import parse_html_to_timeline_dict
+            w = meta.get("width", 1920)
+            h = meta.get("height", 1080)
+            fps_val = meta.get("fps", 30)
+            ar = meta.get("aspect_ratio", "16:9")
             return {
                 "project_id": project_id,
                 "project_title": project_title,
                 "format": "1080p",
                 "resolution": {
-                    "width": meta.get("width", 1920),
-                    "height": meta.get("height", 1080)
+                    "width": w,
+                    "height": h
                 },
-                "aspect_ratio": meta.get("aspect_ratio", "16:9"),
-                "fps": meta.get("fps", 30),
+                "aspect_ratio": ar,
+                "fps": fps_val,
                 "duration": round(total_dur, 2),
                 "html": html_content,
+                "timeline": parse_html_to_timeline_dict(
+                    html_content, project_id, title=project_title, width=w, height=h, fps=fps_val, aspect_ratio=ar
+                ),
                 "cli_command": f"npx hyperframes render -o {project_id}.mp4"
             }
         except Exception as e:

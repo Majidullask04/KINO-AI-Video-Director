@@ -99,11 +99,23 @@ export async function listProjects(): Promise<Project[]> {
 
   if (isOnline) {
     try {
-      const res = await authFetch(`${API_BASE}/api/projects`);
+      const res = await authFetch(`${API_BASE}/api/kino/projects`);
       if (res.ok) {
         const data = await res.json();
-        const projs: Project[] = data.projects || [];
-        // Mirror to IndexedDB
+        const projs: Project[] = (data.projects || []).map((p: any) => ({
+          id: p.id,
+          title: p.name || p.title || p.id,
+          category: "HyperFrames",
+          target_duration: p.duration || 12,
+          duration: p.duration || 12,
+          aspect_ratio: p.aspectRatio || "16:9",
+          width: p.width || 1920,
+          height: p.height || 1080,
+          fps: p.fps || 30,
+          mood: "cinematic",
+          created_at: p.updatedAt ? Date.parse(p.updatedAt) : Date.now(),
+          status: "ready",
+        }));
         for (const p of projs) {
           await saveProjectToIndexedDb(p);
         }
@@ -153,20 +165,30 @@ export async function createProject(params: {
 
   if (isOnline) {
     try {
-      const res = await authFetch(`${API_BASE}/api/projects`, {
+      const res = await authFetch(`${API_BASE}/api/kino/projects`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: params.title,
-          target_duration: params.target_duration || 12.0,
-          aspect_ratio: params.aspect_ratio || "16:9",
-          category: params.category,
-          mood: params.mood,
+          id: projId,
+          name: params.title,
+          duration: params.target_duration || 12.0,
+          aspectRatio: params.aspect_ratio || "16:9",
+          fps: 30,
         }),
       });
       if (res.ok) {
         const data = await res.json();
-        const created = data.project || project;
+        const p = data.project || {};
+        const created: Project = {
+          ...project,
+          id: p.id || projId,
+          title: p.name || params.title,
+          aspect_ratio: p.aspectRatio || project.aspect_ratio,
+          width: p.width || project.width,
+          height: p.height || project.height,
+          fps: p.fps || 30,
+          duration: p.duration || project.duration,
+        };
         await saveProjectToIndexedDb(created);
         return created;
       }
@@ -271,7 +293,7 @@ export async function deleteProject(projectId: string): Promise<void> {
   const isOnline = await checkBackendAvailability();
   if (isOnline) {
     try {
-      await authFetch(`${API_BASE}/api/projects/${projectId}`, { method: "DELETE" });
+      await authFetch(`${API_BASE}/api/kino/projects/${projectId}`, { method: "DELETE" });
     } catch (e) {
       console.warn("Backend deleteProject error:", e);
     }
@@ -295,8 +317,10 @@ export async function getFile(projectId: string, filename: string): Promise<stri
     try {
       const res = await authFetch(`${API_BASE}/api/projects/${projectId}/files/${filename}`);
       if (res.ok) {
-        const data = await res.json();
-        const content = data.content || "";
+        const ct = res.headers.get("content-type") || "";
+        const content = ct.includes("application/json")
+          ? (await res.json()).content || ""
+          : await res.text();
         await saveFileToIndexedDb(projectId, filename, content);
         return content;
       }
@@ -370,25 +394,23 @@ export async function saveAsset(projectId: string, file: File): Promise<LocalAss
   if (isOnline) {
     try {
       const formData = new FormData();
-      formData.append("files", file);
-      const res = await authFetch(`${API_BASE}/api/projects/${projectId}/assets`, {
+      formData.append("file", file);
+      const res = await authFetch(`${API_BASE}/api/kino/projects/${projectId}/assets`, {
         method: "POST",
         body: formData,
       });
       if (res.ok) {
         const data = await res.json();
-        if (data.assets && data.assets.length > 0) {
-          const backendAsset = data.assets[0];
-          // The backend stores uploads under a collision-safe `raw_<id>_<name>`
-          // filename; adopt it so the clip's `sourceAsset` points at the real
-          // file inside assets/ (the compiler emits ./assets/<filename>).
-          if (backendAsset.filename) {
-            assetRecord.filename = backendAsset.filename;
-          }
-          const backendPath = backendAsset.url || backendAsset.video_url;
-          if (backendPath) {
-            assetRecord.url = `${API_BASE}${backendPath}`;
-          }
+        if (data.filename) {
+          assetRecord.filename = data.filename;
+        }
+        if (data.duration) {
+          assetRecord.duration = data.duration;
+        }
+        if (data.width) assetRecord.width = data.width;
+        if (data.height) assetRecord.height = data.height;
+        if (data.url) {
+          assetRecord.url = `${API_BASE}${data.url}`;
         }
       }
     } catch (e) {
@@ -439,32 +461,30 @@ export async function listAssets(projectId: string): Promise<LocalAssetRecord[]>
 
   if (isOnline) {
     try {
-      const res = await authFetch(`${API_BASE}/api/projects/${projectId}/manifest`);
+      const res = await authFetch(`${API_BASE}/api/kino/projects/${projectId}/timeline`);
       if (res.ok) {
         const data = await res.json();
         const backendAssets = (data.assets || []).map((a: any) => ({
           id: a.id || `${projectId}/${a.filename}`,
           filename: a.filename,
-          url: `${API_BASE}${a.url || a.video_url}`,
+          url: `${API_BASE}${a.url}`,
           duration: a.duration || 4.0,
           width: a.width,
           height: a.height,
-          fps: a.fps || 30,
-          has_audio: !!a.has_audio,
-          has_video: !!a.has_video,
+          fps: 30,
+          has_audio: a.mediaType === "audio" || Boolean(a.hasAudio),
+          has_video: a.mediaType === "video",
           created_at: Date.now(),
         }));
 
-        // Merge backend assets with local-only assets (backend preferred for identical filenames)
         const backendNames = new Set(backendAssets.map((b: any) => b.filename));
-        const merged = [
+        return [
           ...backendAssets,
           ...localAssets.filter((l) => !backendNames.has(l.filename)),
         ];
-        return merged;
       }
     } catch (e) {
-      console.warn("Backend manifest fetch failed:", e);
+      console.warn("Backend asset list fetch failed:", e);
     }
   }
 
@@ -552,12 +572,42 @@ export async function getTimeline(
 
   if (isOnline) {
     try {
-      const res = await authFetch(`${API_BASE}/api/projects/${projectId}`);
+      const res = await authFetch(`${API_BASE}/api/kino/projects/${projectId}/timeline`);
       if (res.ok) {
         const data = await res.json();
-        if (data?.timeline && Array.isArray(data.timeline.tracks) && data.timeline.tracks.length > 0) {
-          return data.timeline as TimelineProjectState;
-        }
+        const clips: TimelineClip[] = (data.clips || []).map((c: any) => {
+          const trackIndex =
+            c.trackId === "T0" ? 0 : c.trackId === "T2" ? 2 : c.trackId === "T3" ? 3 : 1;
+          const cleanSrc = typeof c.src === "string" ? c.src.replace(/^\.?\//, "") : undefined;
+          return {
+            id: c.id,
+            name: c.name || c.id,
+            type: c.type === "composition" ? "text" : c.type,
+            start: Number(c.start || 0),
+            duration: Number(c.duration || 5),
+            trimStart: 0,
+            trimEnd: 0,
+            trackIndex,
+            sourceAsset: cleanSrc ? cleanSrc.split("/").pop() : undefined,
+            sourceUrl: cleanSrc
+              ? `${API_BASE}/api/projects/${encodeURIComponent(projectId)}/files/${cleanSrc}`
+              : undefined,
+            text: c.text,
+            transform: { x: 0, y: 0, width: 100, height: 100, scale: 1, rotation: 0, opacity: 1 },
+            audio: { volume: 100, muted: false, fadeIn: 0, fadeOut: 0, speed: 1 },
+          } as TimelineClip;
+        });
+        return {
+          projectId,
+          duration: Number(data.duration || 12),
+          fps: Number(data.fps || 30),
+          width: Number(data.width || 1920),
+          height: Number(data.height || 1080),
+          aspectRatio: data.aspectRatio || "16:9",
+          background: { type: "color", value: "#0B0D10" },
+          tracks: DEFAULT_TRACKS,
+          clips,
+        };
       }
     } catch (e) {
       console.warn("Backend getTimeline failed, falling back:", e);

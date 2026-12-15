@@ -97,3 +97,4 @@ export const backendMediaUrl = (path: string): string => {
 };
 
 export const DEMO_REFERENCE_VIDEO = backendMediaUrl("/static/samples/ref_high_energy_demo.mp4");
+export const getApiBase = getBackendUrl;

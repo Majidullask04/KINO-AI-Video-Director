@@ -83,7 +83,7 @@ import { CheckpointHistoryModal } from "../CheckpointHistoryModal";
 import { HyperFramesLintModal } from "../HyperFramesLintModal";
 import { BrandKitsDrawer } from "../BrandKitsDrawer";
 import { SettingsDoctorModal } from "../SettingsDoctorModal";
-import { API_BASE, backendMediaUrl } from "@/utils/media";
+import { API_BASE, backendMediaUrl, getApiBase } from "@/utils/media";
 import {
   getTimeline,
   saveTimeline,
@@ -121,12 +121,15 @@ import {
   saveBackendSettings,
   applyVerifiedAssetToTimeline,
   ingestUrlStream,
+  generateAmbientBedApi,
   QuickSkillPreset,
   SkillDoctorReport,
   SkillLogEvent,
 } from "@/lib/ffmpeg-skills";
 import { AgenticSkillsPanel } from "@/components/AgenticSkillsPanel";
 import { HairlineFigure } from "@/components/HairlineFigure";
+import { AgentSelectorDropdown } from "@/components/AgentSelectorDropdown";
+import { useAgentStore, getEngineDisplayBadge } from "@/lib/agent-store";
 import { TranscriptEditorPanel } from "@/components/TranscriptEditorPanel";
 import { CommandPalette, CommandAction } from "@/components/ui/CommandPalette";
 import { Modal } from "@/components/ui/Modal";
@@ -168,6 +171,15 @@ interface AgentLogMessage {
   recoveryOptions?: string[];
   actionsTaken?: Array<{ type: string; description: string }>;
   previousTimeline?: TimelineProjectState;
+  isError?: boolean;
+  suggestedAction?: string;
+  commitHash?: string;
+  needsAsset?: {
+    asset_type: string;
+    title: string;
+    message: string;
+    options: string[];
+  };
 }
 
 export const StudioView: React.FC<StudioViewProps> = ({
@@ -252,6 +264,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const [exportResolution, setExportResolution] = useState<"1080p" | "720p">("1080p");
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [previewMode, setPreviewMode] = useState<"nle" | "hyperframes">("nle");
+  const [previewRevision, setPreviewRevision] = useState<number>(0);
 
   // Stage Interactive Drag & Transform State
   const [isDraggingClip, setIsDraggingClip] = useState<boolean>(false);
@@ -324,7 +338,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
   const totalDuration = timelineState?.duration || activeProject?.target_duration || 12.0;
 
-  // Selected Clip Helper
+  // Unified Agent Store (shared with CliTerminalDrawer)
+  const selectedEngine = useAgentStore((s) => s.selectedEngine);
+  const cliAgents = useAgentStore((s) => s.cliAgents);
+  const setSelectedEngine = useAgentStore((s) => s.setSelectedEngine);
+  const loadCliAgents = useAgentStore((s) => s.loadCliAgents);
+  const [stageRevisionKey, setStageRevisionKey] = useState<number>(0);
+  const [syncToast, setSyncToast] = useState<{ text: string; prevTimeline?: TimelineProjectState } | null>(null);
+  const [isGeneratingAmbient, setIsGeneratingAmbient] = useState<boolean>(false);
   const selectedClip = timelineState?.clips.find((c) => c.id === selectedClipId) || null;
 
   // FFmpeg-Skill Engine State
@@ -395,6 +416,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
     const savedByok = getByokSettings();
     setByokState(savedByok);
+    loadCliAgents(Boolean(savedByok.apiKey));
     return () => {
       active = false;
       clearTimeout(timeoutId);
@@ -854,7 +876,68 @@ export const StudioView: React.FC<StudioViewProps> = ({
     };
   }, [isDraggingClip, selectedClip, initialTransform, dragStartPos]);
 
-  // ── 7. AI Director Execution (Phase 5) ──
+  // ── 7. AI Director Execution & Disk <-> Stage Sync ──
+  const syncWorkspaceFromDisk = useCallback(
+    async (commitHash?: string, prevTl?: TimelineProjectState) => {
+      if (!activeProject) return;
+      try {
+        const base = getApiBase();
+        const [compRes] = await Promise.all([
+          authFetch(`${base}/api/hyperframes/projects/${activeProject.id}/composition`),
+          loadAssetsList(),
+        ]);
+        if (compRes.ok) {
+          const compData = await compRes.json();
+          if (compData.timeline && Array.isArray(compData.timeline.clips) && compData.timeline.clips.length > 0) {
+            await handleUpdateTimeline(compData.timeline, false);
+          }
+        }
+        setStageRevisionKey((k) => k + 1);
+        const shortHash = commitHash ? ` · Commit ${commitHash.slice(0, 7)}` : "";
+        setSyncToast({ text: `Synced from workspace${shortHash}`, prevTimeline: prevTl });
+        setTimeout(() => setSyncToast(null), 6000);
+      } catch (e) {
+        console.warn("Workspace sync warning:", e);
+      }
+    },
+    [activeProject]
+  );
+
+  const handleGenerateAmbientBed = async () => {
+    if (!activeProject || isGeneratingAmbient) return;
+    setIsGeneratingAmbient(true);
+    try {
+      const res = await generateAmbientBedApi(activeProject.id, totalDuration || 12.0);
+      await loadAssetsList();
+      if (res.timeline) {
+        await handleUpdateTimeline(res.timeline, false);
+      }
+      setStageRevisionKey((k) => k + 1);
+      setAgentMessages((prev) => [
+        ...prev,
+        {
+          id: `ambient-${Date.now()}`,
+          sender: "agent",
+          durationText: "Ambient Synth Bed Ready",
+          text: `Generated '${res.asset?.filename}' via FFmpeg and mounted it onto T3 Master Audio.`,
+        },
+      ]);
+    } catch (err) {
+      setAgentMessages((prev) => [
+        ...prev,
+        {
+          id: `ambient-err-${Date.now()}`,
+          sender: "agent",
+          isError: true,
+          durationText: "Audio Generation Failed",
+          text: err instanceof Error ? err.message : "Could not generate ambient synth bed.",
+        },
+      ]);
+    } finally {
+      setIsGeneratingAmbient(false);
+    }
+  };
+
   const handleAgentSubmit = async (customPrompt?: string) => {
     const prompt = (customPrompt || agentInput).trim();
     if (!prompt || isAgentBusy || !activeProject || !timelineState) return;
@@ -878,41 +961,81 @@ export const StudioView: React.FC<StudioViewProps> = ({
         (evt) => {
           if (evt.job_id) setActiveJobId(evt.job_id);
           setSkillLogs((prev) => [...prev, evt]);
+          if (evt.event === "workspace_updated") {
+            syncWorkspaceFromDisk(evt.commit_hash, prevTimeline);
+          }
         },
-        selectedClipId
+        selectedClipId,
+        selectedEngine
       );
-      await handleUpdateTimeline(result.updatedTimeline, result.source !== "unified_agent");
+
+      if (result.source === "needs_asset" && result.needsAsset) {
+        setAgentMessages((prev) => [
+          ...prev,
+          {
+            id: `needs-${Date.now()}`,
+            sender: "agent",
+            durationText: "Media Needed",
+            text: result.needsAsset!.message,
+            needsAsset: result.needsAsset,
+          },
+        ]);
+        return;
+      }
+
+      if (result.source === "error") {
+        setAgentMessages((prev) => [
+          ...prev,
+          {
+            id: `err-${Date.now()}`,
+            sender: "agent",
+            isError: true,
+            durationText: "Agent Error",
+            text: result.errorDetail || result.logMessage,
+            suggestedAction: result.suggestedAction,
+          },
+        ]);
+        return;
+      }
+
+      await handleUpdateTimeline(result.updatedTimeline, result.source !== "unified_agent" && result.source !== "local_cli");
       if (result.verifiedAsset) {
         await loadAssetsList();
+      }
+      if (result.commitHash || result.source === "local_cli") {
+        setStageRevisionKey((k) => k + 1);
       }
       if (result.contactSheetUrl) {
         const fullSheet = result.contactSheetUrl.startsWith("http")
           ? result.contactSheetUrl
-          : `${API_BASE}${result.contactSheetUrl}`;
+          : `${getApiBase()}${result.contactSheetUrl}`;
         setLookSheetUrl(`${fullSheet}?t=${Date.now()}`);
       }
 
       const agentReply: AgentLogMessage = {
         id: `reply-${Date.now()}`,
         sender: "agent",
-        durationText: result.source === "builtin_rule" ? "Free Rule Applied" : "AI Execution Success",
-        steps: [
-          `Directive processed via ${result.source}`,
-          "Updated Timeline & Stage Compositor",
-          "Synchronized state to IndexedDB",
-        ],
+        durationText:
+          result.source === "builtin_rule"
+            ? "Offline Rule Applied"
+            : result.source === "local_cli"
+            ? "CLI Agent Applied"
+            : "AI Execution Success",
         text: result.logMessage,
         actionsTaken: result.actionsTaken,
         previousTimeline: prevTimeline,
+        commitHash: result.commitHash,
       };
 
       setAgentMessages((prev) => [...prev, agentReply]);
-    } catch (e: any) {
+    } catch (e: unknown) {
       console.error("AI Director error:", e);
       const errorMsg: AgentLogMessage = {
         id: `err-${Date.now()}`,
         sender: "agent",
-        text: `Notice: ${e.message || "Failed to execute directive."}`,
+        isError: true,
+        durationText: "Execution Error",
+        text: e instanceof Error ? e.message : "Failed to execute directive.",
       };
       setAgentMessages((prev) => [...prev, errorMsg]);
     } finally {
@@ -1076,17 +1199,73 @@ export const StudioView: React.FC<StudioViewProps> = ({
           setIsExporting(false);
         }, 1200);
       } else {
-        const res = await authFetch(`${API_BASE}/api/cli/hyperframes/render`, {
+        const renderRes = await authFetch(`${API_BASE}/api/projects/${activeProject.id}/render`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ project_id: activeProject.id, output_filename: "output.mp4" }),
+          body: JSON.stringify({
+            format: "mp4",
+            fps: timelineState.fps || 30,
+            quality: exportResolution === "720p" ? "draft" : "standard",
+          }),
         });
-        const data = await res.json();
-        if (res.ok && data.returncode === 0) {
-          notify("success", "Render complete. Saved as output.mp4.");
+        if (!renderRes.ok) {
+          const errText = await renderRes.text();
+          notify("error", errText || "Failed to start HyperFrames render.");
+          setIsExporting(false);
+          return;
+        }
+        const renderData = await renderRes.json();
+        const jobId = renderData.jobId || renderData.id;
+        if (!jobId) {
+          notify("error", "Render job ID missing from server response.");
+          setIsExporting(false);
+          return;
+        }
+
+        const progressRes = await authFetch(`${API_BASE}/api/render/${encodeURIComponent(jobId)}/progress`);
+        const reader = progressRes.body?.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let completed = false;
+
+        if (reader) {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const chunks = buffer.split("\n\n");
+            buffer = chunks.pop() || "";
+            for (const chunk of chunks) {
+              const dataLine = chunk.split("\n").find((l) => l.startsWith("data:"));
+              if (!dataLine) continue;
+              try {
+                const evt = JSON.parse(dataLine.slice(5).trim());
+                const pct = Number(evt.progress || 0);
+                setExportProgress({
+                  progressPercent: pct,
+                  currentFrame: Math.round(pct * 3),
+                  totalFrames: 300,
+                  statusText: evt.stage || (evt.status === "complete" ? "Render Complete!" : "Rendering MP4..."),
+                });
+                if (evt.status === "complete") {
+                  completed = true;
+                } else if (evt.status === "failed" || evt.status === "cancelled") {
+                  throw new Error(evt.error || `Render ${evt.status}`);
+                }
+              } catch (parseErr: any) {
+                if (parseErr?.message?.startsWith("Render ")) throw parseErr;
+              }
+            }
+          }
+        }
+
+        if (completed) {
+          triggerFileDownload(
+            `${API_BASE}/api/render/${encodeURIComponent(jobId)}/download`,
+            `${activeProject.title || "kino-export"}.mp4`
+          );
+          notify("success", "HyperFrames MP4 render complete.");
           setIsExportModalOpen(false);
-        } else {
-          notify("error", data.stderr || data.stdout || "The render did not complete.");
         }
         setIsExporting(false);
       }
@@ -1666,20 +1845,22 @@ export const StudioView: React.FC<StudioViewProps> = ({
               {/* Header: agent selector + tabs */}
               <div className="shrink-0 space-y-2 border-b border-rule bg-paper-2 px-2.5 pb-2 pt-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-1.5 rounded-md border border-rule bg-paper-3 px-2 py-1">
-                    <span className="ui-status-dot is-live shrink-0" />
-                    <select
-                      value={selectedAgent}
-                      onChange={(e) => setSelectedAgent(e.target.value)}
-                      aria-label="AI director provider"
-                      className="min-w-0 cursor-pointer bg-transparent text-[11px] font-medium text-ink outline-none"
-                    >
-                      <option value="gemini" className="bg-paper-2">Google Gemini</option>
-                      <option value="openai" className="bg-paper-2">OpenAI GPT-4o</option>
-                      <option value="rules" className="bg-paper-2">Offline rules</option>
-                      <option value="local_cli" className="bg-paper-2">Local CLI</option>
-                    </select>
-                  </div>
+                  <AgentSelectorDropdown
+                    selectedEngine={selectedEngine}
+                    cliAgents={cliAgents}
+                    hasApiKey={Boolean(byokSettings.apiKey)}
+                    onSelectEngine={(eng) => {
+                      setSelectedEngine(eng);
+                      if (eng.startsWith("api:")) {
+                        setSelectedAgent(eng.slice(4));
+                      } else if (eng === "rules") {
+                        setSelectedAgent("rules");
+                      } else if (eng.startsWith("cli:")) {
+                        setSelectedAgent("local_cli");
+                      }
+                    }}
+                    onOpenSettings={() => setIsByokModalOpen(true)}
+                  />
 
                   <button
                     onClick={() => setIsLeftCollapsed(true)}
@@ -1789,11 +1970,69 @@ export const StudioView: React.FC<StudioViewProps> = ({
                           </div>
                         )}
                         {msg.sender === "agent" && (
-                          <div className="space-y-1.5 rounded-md border border-rule bg-paper-3 p-2.5">
-                            <div className="text-[10px] text-accent">
+                          <div
+                            className={`space-y-2 rounded-md border p-2.5 ${
+                              msg.isError
+                                ? "border-red-500/40 bg-red-500/10"
+                                : "border-rule bg-paper-3"
+                            }`}
+                          >
+                            <div className={`text-[10px] font-medium ${msg.isError ? "text-red-400" : "text-accent"}`}>
                               {msg.durationText || "Director"}
                             </div>
                             <p className="text-[11.5px] leading-5 text-ink-2">{msg.text}</p>
+
+                            {msg.needsAsset && (
+                              <div className="flex flex-col gap-1.5 pt-1 border-t border-rule">
+                                <button
+                                  type="button"
+                                  onClick={() => fileUploadInputRef.current?.click()}
+                                  className="w-full text-left text-[11px] px-2.5 py-1.5 rounded bg-[#101318] hover:bg-[#1C222B] border border-rule text-ink transition-colors"
+                                >
+                                  Import Audio File
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setBuilderTab("media");
+                                    setIsRightCollapsed(false);
+                                  }}
+                                  className="w-full text-left text-[11px] px-2.5 py-1.5 rounded bg-[#101318] hover:bg-[#1C222B] border border-rule text-ink transition-colors"
+                                >
+                                  Import Audio from URL (yt-dlp)
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isGeneratingAmbient}
+                                  onClick={handleGenerateAmbientBed}
+                                  className="w-full text-left text-[11px] px-2.5 py-1.5 rounded bg-[#10B981]/15 hover:bg-[#10B981]/25 border border-[#10B981]/40 text-[#10B981] font-medium transition-colors disabled:opacity-50"
+                                >
+                                  {isGeneratingAmbient ? "Generating Ambient Synth Bed..." : "Generate Clean Ambient Synth Bed (FFmpeg)"}
+                                </button>
+                              </div>
+                            )}
+
+                            {msg.isError && (
+                              <div className="flex items-center gap-1.5 pt-1 border-t border-red-500/20">
+                                {msg.suggestedAction === "open_settings" ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setIsByokModalOpen(true)}
+                                    className="text-[10px] px-2 py-1 rounded bg-[#101318] border border-rule text-ink hover:border-rule-2"
+                                  >
+                                    Open AI Keys
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setLeftPanelTab("skills")}
+                                    className="text-[10px] px-2 py-1 rounded bg-[#101318] border border-rule text-ink hover:border-rule-2"
+                                  >
+                                    Check Skills / Switch Agent
+                                  </button>
+                                )}
+                              </div>
+                            )}
 
                             {msg.actionsTaken && msg.actionsTaken.length > 0 && (
                               <div className="space-y-1 border-t border-rule pt-1.5">
@@ -1867,7 +2106,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                             title="Configure AI provider keys"
                           >
                             <Key size={9} />
-                            {byokSettings.apiKey ? "Key active" : "Free mode"}
+                            {getEngineDisplayBadge(selectedEngine, cliAgents, Boolean(byokSettings.apiKey)).label}
                           </button>
                         </div>
 
@@ -1888,7 +2127,25 @@ export const StudioView: React.FC<StudioViewProps> = ({
           )}
 
           {/* B. Center panel: stage and transport */}
-          <div className="flex min-w-0 flex-1 flex-col justify-between overflow-hidden rounded-lg border border-rule bg-paper-2">
+          <div className="relative flex min-w-0 flex-1 flex-col justify-between overflow-hidden rounded-lg border border-rule bg-paper-2">
+            {syncToast && (
+              <div className="absolute right-3 top-11 z-40 flex items-center gap-2 rounded-md border border-[#10B981]/40 bg-[#101318]/95 px-2.5 py-1.5 text-[11px] text-[#F3F4F6] shadow-xl">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+                <span>{syncToast.text}</span>
+                {syncToast.prevTimeline && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleUpdateTimeline(syncToast.prevTimeline!, false);
+                      setSyncToast(null);
+                    }}
+                    className="ml-1 rounded border border-white/[0.12] px-1.5 py-0.5 text-[10px] text-[#9CA3AF] hover:text-[#F3F4F6]"
+                  >
+                    Revert
+                  </button>
+                )}
+              </div>
+            )}
             {/* Stage toolbar */}
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-rule bg-paper-2 px-2.5 py-1.5">
               <div className="flex min-w-0 items-center gap-1.5">
@@ -1960,6 +2217,32 @@ export const StudioView: React.FC<StudioViewProps> = ({
                   </select>
                 </div>
 
+                {isBackendOnline && (
+                  <div className="hidden md:flex items-center rounded border border-rule-1 bg-paper-2 p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewMode("nle")}
+                      className={`rounded px-2 py-0.5 transition-colors ${
+                        previewMode === "nle" ? "bg-paper-3 text-ink-0" : "text-ink-2 hover:text-ink-0"
+                      }`}
+                    >
+                      NLE
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPreviewRevision((r) => r + 1);
+                        setPreviewMode("hyperframes");
+                      }}
+                      className={`rounded px-2 py-0.5 transition-colors ${
+                        previewMode === "hyperframes" ? "bg-paper-3 text-ink-0" : "text-ink-2 hover:text-ink-0"
+                      }`}
+                    >
+                      HyperFrames
+                    </button>
+                  </div>
+                )}
+
                 <button
                   onClick={() => setIsRightCollapsed(!isRightCollapsed)}
                   className="ui-icon-btn h-7 w-7"
@@ -2001,6 +2284,16 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     <div className="absolute top-2 left-1/2 -translate-x-1/2 w-12 h-1 bg-rule-3 rounded-full z-40 pointer-events-none" />
                   )}
 
+                  {previewMode === "hyperframes" && isBackendOnline && activeProject ? (
+                    <iframe
+                      key={`${activeProject.id}-${previewRevision}`}
+                      src={`${API_BASE}/api/projects/${encodeURIComponent(activeProject.id)}/preview/index.html?rev=${previewRevision}`}
+                      title="HyperFrames Live Preview"
+                      className="w-full h-full border-0 bg-black"
+                      sandbox="allow-scripts allow-same-origin"
+                    />
+                  ) : (
+                  <>
                   {/* ── LAYER 1: TRACK 1 (PRIMARY VIDEO / A-ROLL) ── */}
                   {!t1Hidden && activeT1Clip && (activeT1Clip.sourceUrl || resolveMediaUrl(activeT1Clip, assetsList)) && (
                     <div
@@ -2236,6 +2529,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
                         </button>
                       )}
                     </div>
+                  )}
+                  </>
                   )}
                 </div>
               ) : (

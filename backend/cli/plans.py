@@ -32,6 +32,25 @@ logger = logging.getLogger("kino.plans")
 # ----------------------------------------------------------------------
 PLAN_BLUEPRINTS = [
     {
+        "id": "quick_edit",
+        "name": "Quick Edit (Single-Turn)",
+        "description": "Fast, focused edit to index.html + verify + checkpoint without a full multi-file rewrite",
+        "stages": [
+            {
+                "id": "quick_edit_stage",
+                "name": "1. Apply Focused Edit",
+                "target_file": "index.html",
+                "prompt_template": "Apply ONLY this requested edit to index.html, keeping all existing assets and timing intact unless asked to change them. Follow HYPERFRAMES_RULES.md. Request: {brief}"
+            },
+            {
+                "id": "verification_loop",
+                "name": "2. HyperFrames Check",
+                "type": "verify_and_heal",
+                "max_retries": 2
+            }
+        ]
+    },
+    {
         "id": "full_production",
         "name": "Full Video Production Plan",
         "description": "End-to-end autonomous video creation: Storyboard -> Design System -> HTML Composition -> Self-Healing Gate",

@@ -8,7 +8,8 @@
     "build:frontend": "node scripts/build-frontend.mjs",
     "bundle:backend": "node scripts/bundle-backend.mjs",
     "fetch:ffmpeg": "node scripts/fetch-ffmpeg.mjs",
-    "desktop:build:mac": "node scripts/build-frontend.mjs && node scripts/bundle-backend.mjs && npm --prefix desktop run build:mac",
-    "desktop:build:win": "node scripts/build-frontend.mjs && node scripts/bundle-backend.mjs && npm --prefix desktop run build:win"
+    "build:server": "npm --prefix server run build",
+    "desktop:build:mac": "npm --prefix server run build && node scripts/build-frontend.mjs && npm --prefix desktop run build:mac",
+    "desktop:build:win": "npm --prefix server run build && node scripts/build-frontend.mjs && npm --prefix desktop run build:win"
   }
 }

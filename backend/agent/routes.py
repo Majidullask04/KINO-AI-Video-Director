@@ -3,12 +3,16 @@
 import json
 import logging
 from typing import Optional
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from backend.db import get_current_user
-from backend.agent.director import execute_agent_stream
+from backend.agent.director import (
+    execute_agent_stream,
+    cancel_agent_execution,
+    generate_ambient_bed,
+)
 
 logger = logging.getLogger("kino.agent.routes")
 router = APIRouter(prefix="/api/agent", tags=["AI Director Brain"])
@@ -18,7 +22,32 @@ class AgentExecuteRequest(BaseModel):
     project_id: str
     prompt: str = Field(..., min_length=1)
     selected_clip_id: Optional[str] = None
-    engine: str = Field(default="gemini")
+    engine: str = Field(default="cli:opencode")
+
+
+class AmbientBedRequest(BaseModel):
+    project_id: str
+    duration: float = 12.0
+
+
+class AgentCancelRequest(BaseModel):
+    project_id: str
+
+
+@router.post("/cancel")
+async def cancel_agent(req: AgentCancelRequest, uid: str = Depends(get_current_user)):
+    """Stops any running CLI/agent subprocess for the given project."""
+    return await cancel_agent_execution(req.project_id)
+
+
+@router.post("/generate-ambient-bed")
+def create_ambient_bed(req: AmbientBedRequest, uid: str = Depends(get_current_user)):
+    """Generates an ambient synth bed via FFmpeg and mounts it on T3 Master Audio."""
+    try:
+        return generate_ambient_bed(project_id=req.project_id, duration=req.duration, uid=uid)
+    except Exception as exc:
+        logger.error("Ambient bed generation failed: %s", exc)
+        raise HTTPException(status_code=500, detail=str(exc))
 
 
 @router.post("/execute")
